@@ -141,6 +141,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _customForgeFeedUrl = MutableStateFlow("")
     val customForgeFeedUrl: StateFlow<String> = _customForgeFeedUrl.asStateFlow()
 
+    private val _customGithubRepos = MutableStateFlow<List<String>>(emptyList())
+    val customGithubRepos: StateFlow<List<String>> = _customGithubRepos.asStateFlow()
+
+    private val _forgeSearchItems = MutableStateFlow<List<com.bedrockcraft.launcher.core.model.ForgeItem>>(emptyList())
+    val forgeSearchItems: StateFlow<List<com.bedrockcraft.launcher.core.model.ForgeItem>> = _forgeSearchItems.asStateFlow()
+
+    private val _forgeSearching = MutableStateFlow(false)
+    val forgeSearching: StateFlow<Boolean> = _forgeSearching.asStateFlow()
+
     // Stage 3: In-Game Menu, Custom Buttons, Custom HUD & Profiles
     private val _controlProfiles = MutableStateFlow<List<com.bedrockcraft.launcher.core.model.ControlProfile>>(emptyList())
     val controlProfiles: StateFlow<List<com.bedrockcraft.launcher.core.model.ControlProfile>> = _controlProfiles.asStateFlow()
@@ -811,32 +820,91 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // ---- Stage 3: Initialization ----
     private fun loadStage3State() {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            _forgeItems.value = container.forgeCatalogRepository.loadInitialCatalog()
+            _customForgeFeedUrl.value = container.forgeCatalogRepository.getCustomFeedUrl()
+            _customGithubRepos.value = container.forgeCatalogRepository.getCustomRepos()
+            val initial = container.forgeCatalogRepository.loadInitialCatalog()
+            _forgeItems.value = initial
             _controlProfiles.value = com.bedrockcraft.launcher.core.common.ControlProfileStore.loadAll(app)
             _installedPlugins.value = com.bedrockcraft.launcher.core.common.PluginStore.loadInstalled(app)
             _customThemes.value = com.bedrockcraft.launcher.core.common.PluginStore.loadCustomThemes(app)
             _activeThemeId.value = com.bedrockcraft.launcher.core.common.PluginStore.readActiveThemeId(app)
+
+            // Auto-connect to live GitHub Bedrock releases when cache is missing/stale
+            val needsAutoRefresh = !container.forgeCatalogRepository.isCacheFresh() ||
+                initial.none { it.downloadUrl != null }
+            if (needsAutoRefresh) {
+                refreshForgeCatalog(force = true, silentError = true)
+            }
         }
     }
 
     // ---- Stage 3: Forge Catalog & Downloads ----
     fun setCustomForgeFeedUrl(url: String) {
-        _customForgeFeedUrl.value = url.trim()
+        val clean = url.trim()
+        _customForgeFeedUrl.value = clean
+        container.forgeCatalogRepository.setCustomFeedUrl(clean)
     }
 
-    fun refreshForgeCatalog() {
+    fun addCustomGithubRepo(repoInput: String) {
+        container.forgeCatalogRepository.addCustomRepo(repoInput)
+            .onSuccess { normalized ->
+                _customGithubRepos.value = container.forgeCatalogRepository.getCustomRepos()
+                emitMessage("Added GitHub source: $normalized")
+                refreshForgeCatalog(force = true)
+            }
+            .onFailure { err ->
+                emitMessage(err.localizedMessage ?: "Invalid owner/repo")
+            }
+    }
+
+    fun removeCustomGithubRepo(repo: String) {
+        container.forgeCatalogRepository.removeCustomRepo(repo)
+        _customGithubRepos.value = container.forgeCatalogRepository.getCustomRepos()
+        emitMessage("Removed $repo")
+        refreshForgeCatalog(force = true)
+    }
+
+    fun refreshForgeCatalog(force: Boolean = true, silentError: Boolean = false) {
+        if (_forgeRefreshing.value) return
         viewModelScope.launch {
             _forgeRefreshing.value = true
-            container.forgeCatalogRepository.refreshCatalog(_customForgeFeedUrl.value.ifBlank { null })
+            container.forgeCatalogRepository.refreshCatalog(
+                customFeedUrl = _customForgeFeedUrl.value.ifBlank { null },
+                force = force
+            )
                 .onSuccess { list ->
                     _forgeItems.value = list
                     syncInstalledPackUpdates(list)
                 }
                 .onFailure { err ->
-                    emitMessage("Forge catalog offline: ${err.localizedMessage ?: err.javaClass.simpleName}")
+                    if (!silentError) {
+                        emitMessage("Forge catalog offline: ${err.localizedMessage ?: err.javaClass.simpleName}")
+                    }
                 }
             _forgeRefreshing.value = false
         }
+    }
+
+    fun searchGithubBedrock(query: String) {
+        if (_forgeSearching.value) return
+        viewModelScope.launch {
+            _forgeSearching.value = true
+            container.forgeCatalogRepository.searchGithubBedrock(query)
+                .onSuccess { found ->
+                    _forgeSearchItems.value = found
+                    if (found.isEmpty()) {
+                        emitMessage("No extra GitHub Bedrock repos matched")
+                    }
+                }
+                .onFailure { err ->
+                    emitMessage("GitHub Search failed: ${err.localizedMessage ?: err.javaClass.simpleName}")
+                }
+            _forgeSearching.value = false
+        }
+    }
+
+    fun clearForgeLiveSearch() {
+        _forgeSearchItems.value = emptyList()
     }
 
     private fun syncInstalledPackUpdates(catalog: List<com.bedrockcraft.launcher.core.model.ForgeItem>) {

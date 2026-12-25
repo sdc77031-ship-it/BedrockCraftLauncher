@@ -253,10 +253,10 @@
     <string name="nav_forge">Forge</string>
     <string name="nav_plugins">Плагины</string>
     <string name="forge_title">Forge</string>
-    <string name="forge_subtitle">Аддоны, текстуры, UI-паки и каталоги Bedrock</string>
+    <string name="forge_subtitle">Живые аддоны, шейдеры, UI и ресурс-паки Bedrock</string>
     <string name="forge_popular">Популярное</string>
     <string name="forge_latest">Каталог</string>
-    <string name="forge_honest_note">Важно: «Forge» — это название раздела каталога для Bedrock (не Java Forge). Загружает реальные open-source релизы с GitHub API, поддерживает свои HTTPS-ленты и ссылки на MCPEDL.</string>
+    <string name="forge_honest_note">Моды Java CurseForge (.jar) не работают на Bedrock, а API CurseForge требует приватный ключ. Здесь авто-подключение к 13 проверенным GitHub-репозиториям, живому поиску GitHub, своим owner/repo + HTTPS-лентам и быстрые ссылки на MCPEDL, CurseForge Bedrock, Bedrock Tweaks и Planet Minecraft.</string>
     <string name="plugins_title">Плагины</string>
     <string name="plugins_subtitle">Безопасные декларативные расширения лаунчера (API v1)</string>
     <string name="open_ingame_editor">Открыть редактор In-Game Menu, CPS, кнопок и HUD</string>

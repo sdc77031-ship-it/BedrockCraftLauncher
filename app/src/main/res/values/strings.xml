@@ -253,10 +253,10 @@
     <string name="nav_forge">Forge</string>
     <string name="nav_plugins">Plugins</string>
     <string name="forge_title">Forge</string>
-    <string name="forge_subtitle">Bedrock add-ons, textures, UI packs &amp; catalogs</string>
+    <string name="forge_subtitle">Live Bedrock add-ons, shaders, UI &amp; resource packs</string>
     <string name="forge_popular">Popular &amp; Featured</string>
     <string name="forge_latest">Catalog</string>
-    <string name="forge_honest_note">Note: \"Forge\" is the launcher\'s Bedrock content hub (not Java Forge). Fetches verified open-source Bedrock releases from GitHub API and supports custom HTTPS feeds + external MCPEDL links.</string>
+    <string name="forge_honest_note">Java CurseForge .jar mods don\'t run on Bedrock (and CurseForge\'s API requires a private key). Forge auto-connects to 13 verified GitHub Bedrock repos, live GitHub topic search, custom owner/repo + HTTPS feeds, and links to MCPEDL, CurseForge Bedrock, Bedrock Tweaks &amp; Planet Minecraft.</string>
     <string name="plugins_title">Plugins</string>
     <string name="plugins_subtitle">Safe declarative launcher extensions (API v1)</string>
     <string name="open_ingame_editor">Open In-Game Menu, CPS, Buttons &amp; HUD Editor</string>

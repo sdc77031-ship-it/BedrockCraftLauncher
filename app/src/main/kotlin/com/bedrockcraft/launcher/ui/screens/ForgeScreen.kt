@@ -23,13 +23,19 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Info
@@ -44,6 +50,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -54,6 +61,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,6 +74,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -76,37 +85,69 @@ import com.bedrockcraft.launcher.core.common.FormatUtils
 import com.bedrockcraft.launcher.core.model.ForgeCategory
 import com.bedrockcraft.launcher.core.model.ForgeItem
 import com.bedrockcraft.launcher.core.model.ForgeSortOrder
+import com.bedrockcraft.launcher.feature.addons.ForgeCatalogRepository
 import com.bedrockcraft.launcher.ui.theme.BedrockColors
+
+private enum class ForgeSourceFilter(val label: String) {
+    ALL("All Sources"),
+    VERIFIED("Verified GitHub"),
+    LIVE_SEARCH("GitHub Live Search"),
+    CUSTOM("Custom Repos/Feed")
+}
 
 @Composable
 fun ForgeScreen(vm: MainViewModel) {
     val context = LocalContext.current
     val items by vm.forgeItems.collectAsStateWithLifecycle()
+    val liveSearchItems by vm.forgeSearchItems.collectAsStateWithLifecycle()
+    val searching by vm.forgeSearching.collectAsStateWithLifecycle()
     val favoriteIds by vm.forgeFavorites.collectAsStateWithLifecycle()
     val addons by vm.addons.collectAsStateWithLifecycle()
     val refreshing by vm.forgeRefreshing.collectAsStateWithLifecycle()
     val progressMap by vm.forgeDownloadProgress.collectAsStateWithLifecycle()
     val customFeedUrl by vm.customForgeFeedUrl.collectAsStateWithLifecycle()
+    val customGithubRepos by vm.customGithubRepos.collectAsStateWithLifecycle()
 
     var query by remember { mutableStateOf("") }
     var category by remember { mutableStateOf(ForgeCategory.ALL) }
+    var sourceFilter by remember { mutableStateOf(ForgeSourceFilter.ALL) }
     var sortOrder by remember { mutableStateOf(ForgeSortOrder.POPULAR) }
     var favoritesOnly by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
-    var showFeedDialog by remember { mutableStateOf(false) }
+    var showSourceDialog by remember { mutableStateOf(false) }
     var selectedItem by remember { mutableStateOf<ForgeItem?>(null) }
 
-    val enriched = remember(items, favoriteIds, addons) {
+    // Auto-connect live if current list lacks live release metadata
+    LaunchedEffect(Unit) {
+        if (items.none { it.downloadUrl != null }) {
+            vm.refreshForgeCatalog(force = false, silentError = true)
+        }
+    }
+
+    val combinedItems = remember(items, liveSearchItems) {
+        val seen = HashSet<String>()
+        buildList {
+            for (it in items) {
+                if (seen.add(it.id)) add(it)
+            }
+            for (it in liveSearchItems) {
+                if (seen.add(it.id)) add(it)
+            }
+        }
+    }
+
+    val enriched = remember(combinedItems, favoriteIds, addons) {
         val favSet = favoriteIds.toSet()
-        items.map { item ->
+        combinedItems.map { item ->
             val installedMatch = addons.firstOrNull { a ->
                 (a.sourceUrl != null && a.sourceUrl == item.pageUrl) ||
                     (a.sourceUrl != null && item.downloadUrl != null && a.sourceUrl == item.downloadUrl) ||
                     a.name.equals(item.title, ignoreCase = true)
             }
             val hasUpdate = installedMatch != null &&
-                item.version != "Refresh to check" &&
-                item.version != "See GitHub" &&
+                item.version != "Live…" &&
+                item.version != "Releases" &&
+                item.version != "Repo" &&
                 !installedMatch.version.equals(item.version, ignoreCase = true) &&
                 item.downloadUrl != null
             item.copy(
@@ -118,19 +159,34 @@ fun ForgeScreen(vm: MainViewModel) {
         }
     }
 
-    val featured = remember(enriched) { enriched.filter { it.isFeatured } }
+    val featured = remember(enriched) {
+        enriched.filter { it.isFeatured && it.sourceName == ForgeCatalogRepository.SOURCE_VERIFIED_GITHUB }
+    }
 
-    val filtered = remember(enriched, query, category, sortOrder, favoritesOnly) {
+    val filtered = remember(enriched, query, category, sourceFilter, sortOrder, favoritesOnly) {
         val q = query.trim().lowercase()
         val base = enriched.filter { item ->
-            (!favoritesOnly || item.isFavorite) &&
+            val matchesSource = when (sourceFilter) {
+                ForgeSourceFilter.ALL -> true
+                ForgeSourceFilter.VERIFIED -> item.sourceName == ForgeCatalogRepository.SOURCE_VERIFIED_GITHUB
+                ForgeSourceFilter.LIVE_SEARCH -> item.sourceName == ForgeCatalogRepository.SOURCE_LIVE_SEARCH
+                ForgeSourceFilter.CUSTOM -> item.sourceName == ForgeCatalogRepository.SOURCE_CUSTOM_REPO ||
+                    item.sourceName == ForgeCatalogRepository.SOURCE_CUSTOM_FEED
+            }
+            matchesSource &&
+                (!favoritesOnly || item.isFavorite) &&
                 (category == ForgeCategory.ALL || item.category == category) &&
                 (q.isEmpty() || item.title.lowercase().contains(q) ||
                     item.summary.lowercase().contains(q) ||
-                    item.author.lowercase().contains(q))
+                    item.author.lowercase().contains(q) ||
+                    (item.githubRepo?.lowercase()?.contains(q) == true))
         }
         when (sortOrder) {
-            ForgeSortOrder.POPULAR -> base.sortedWith(compareByDescending<ForgeItem> { it.isFeatured }.thenByDescending { it.downloadCount })
+            ForgeSortOrder.POPULAR -> base.sortedWith(
+                compareByDescending<ForgeItem> { it.isFeatured }
+                    .thenByDescending { it.downloadUrl != null }
+                    .thenByDescending { it.downloadCount }
+            )
             ForgeSortOrder.RECENT -> base.sortedByDescending { it.updatedDate }
             ForgeSortOrder.NAME_ASC -> base.sortedBy { it.title.lowercase() }
             ForgeSortOrder.SIZE_ASC -> base.sortedBy { if (it.fileSizeBytes > 0) it.fileSizeBytes else Long.MAX_VALUE }
@@ -163,8 +219,8 @@ fun ForgeScreen(vm: MainViewModel) {
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    IconButton(onClick = { showFeedDialog = true }) {
-                        Icon(Icons.Rounded.Link, contentDescription = "Feed URL")
+                    IconButton(onClick = { showSourceDialog = true }) {
+                        Icon(Icons.Rounded.Link, contentDescription = "Add Repo / Feed")
                     }
                     Box {
                         IconButton(onClick = { showSortMenu = true }) {
@@ -182,17 +238,17 @@ fun ForgeScreen(vm: MainViewModel) {
                             }
                         }
                     }
-                    IconButton(onClick = { vm.refreshForgeCatalog() }) {
+                    IconButton(onClick = { vm.refreshForgeCatalog(force = true) }) {
                         Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.refresh))
                     }
                 }
             }
-            if (refreshing) {
+            if (refreshing || searching) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
             }
         }
 
-        // Honest disclaimer banner (Bedrock content hub, NOT Java Forge)
+        // Honest disclaimer banner (Bedrock vs Java Forge + CurseForge API key note)
         item {
             Surface(
                 shape = RoundedCornerShape(12.dp),
@@ -223,6 +279,9 @@ fun ForgeScreen(vm: MainViewModel) {
                 listOf(
                     "MCPEDL" to "https://mcpedl.com/",
                     "CurseForge Bedrock" to "https://www.curseforge.com/minecraft-bedrock",
+                    "Bedrock Tweaks" to "https://bedrocktweaks.net/resource-packs/",
+                    "Planet Minecraft" to "https://www.planetminecraft.com/texture-packs/?platform=2",
+                    "RenderDragon Shaders" to "https://github.com/DominoKorean/Render-dragon-shader-list",
                     "Mojang Samples" to "https://github.com/Mojang/bedrock-samples/releases"
                 ).forEach { (label, url) ->
                     OutlinedButton(
@@ -234,7 +293,7 @@ fun ForgeScreen(vm: MainViewModel) {
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                     ) {
-                        Text(label, style = MaterialTheme.typography.labelMedium)
+                        Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
                         Spacer(Modifier.width(4.dp))
                         Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
                     }
@@ -242,34 +301,105 @@ fun ForgeScreen(vm: MainViewModel) {
             }
         }
 
-        // Search & Favorites toggle
+        // Search + Live GitHub Search button + Favorites toggle
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    placeholder = { Text(stringResource(R.string.search_hint)) },
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f)
-                )
-                FilterChip(
-                    selected = favoritesOnly,
-                    onClick = { favoritesOnly = !favoritesOnly },
-                    label = {
-                        Icon(
-                            if (favoritesOnly) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                            contentDescription = "Favorites",
-                            tint = if (favoritesOnly) BedrockColors.Danger else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = { Text(stringResource(R.string.search_hint)) },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        trailingIcon = {
+                            if (query.isNotEmpty()) {
+                                IconButton(onClick = { query = "" }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Clear", modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = {
+                            vm.searchGithubBedrock(query)
+                            sourceFilter = ForgeSourceFilter.ALL
+                        }),
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilterChip(
+                        selected = favoritesOnly,
+                        onClick = { favoritesOnly = !favoritesOnly },
+                        label = {
+                            Icon(
+                                if (favoritesOnly) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                contentDescription = "Favorites",
+                                tint = if (favoritesOnly) BedrockColors.Danger else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            vm.searchGithubBedrock(query)
+                            sourceFilter = ForgeSourceFilter.LIVE_SEARCH
+                        },
+                        enabled = !searching,
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.Explore, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            if (query.isBlank()) "Discover GitHub Topics" else "Live Search GitHub",
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1
                         )
                     }
-                )
+                    OutlinedButton(
+                        onClick = { showSourceDialog = true },
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Repo / Feed", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                    }
+                }
+            }
+        }
+
+        // Source filter pills
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                ForgeSourceFilter.entries.forEach { sf ->
+                    val count = when (sf) {
+                        ForgeSourceFilter.ALL -> enriched.size
+                        ForgeSourceFilter.VERIFIED -> enriched.count { it.sourceName == ForgeCatalogRepository.SOURCE_VERIFIED_GITHUB }
+                        ForgeSourceFilter.LIVE_SEARCH -> enriched.count { it.sourceName == ForgeCatalogRepository.SOURCE_LIVE_SEARCH }
+                        ForgeSourceFilter.CUSTOM -> enriched.count {
+                            it.sourceName == ForgeCatalogRepository.SOURCE_CUSTOM_REPO ||
+                                it.sourceName == ForgeCatalogRepository.SOURCE_CUSTOM_FEED
+                        }
+                    }
+                    FilterChip(
+                        selected = sourceFilter == sf,
+                        onClick = { sourceFilter = sf },
+                        label = { Text("${sf.label} ($count)", style = MaterialTheme.typography.labelMedium) }
+                    )
+                }
             }
         }
 
@@ -290,7 +420,12 @@ fun ForgeScreen(vm: MainViewModel) {
         }
 
         // Featured / Popular row
-        if (category == ForgeCategory.ALL && query.isBlank() && !favoritesOnly && featured.isNotEmpty()) {
+        if (category == ForgeCategory.ALL &&
+            sourceFilter == ForgeSourceFilter.ALL &&
+            query.isBlank() &&
+            !favoritesOnly &&
+            featured.isNotEmpty()
+        ) {
             item {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -316,11 +451,22 @@ fun ForgeScreen(vm: MainViewModel) {
         }
 
         item {
-            Text(
-                text = if (favoritesOnly) stringResource(R.string.favorites_only) else stringResource(R.string.forge_latest),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (favoritesOnly) stringResource(R.string.favorites_only) else stringResource(R.string.forge_latest),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                if (sourceFilter == ForgeSourceFilter.LIVE_SEARCH && liveSearchItems.isNotEmpty()) {
+                    TextButton(onClick = { vm.clearForgeLiveSearch() }) {
+                        Text("Clear Search", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
         }
 
         if (filtered.isEmpty()) {
@@ -333,14 +479,35 @@ fun ForgeScreen(vm: MainViewModel) {
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("No matching items in this category yet.", style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            "Try another category, refresh GitHub feeds, add a custom HTTPS JSON feed, or browse MCPEDL above.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            if (sourceFilter == ForgeSourceFilter.LIVE_SEARCH) {
+                                "Tap \"Discover GitHub Topics\" or search to pull live Bedrock repos."
+                            } else if (sourceFilter == ForgeSourceFilter.CUSTOM) {
+                                "No custom GitHub repos or HTTPS feeds added yet."
+                            } else {
+                                "No matching items in this filter."
+                            },
+                            style = MaterialTheme.typography.bodyMedium
                         )
+                        if (sourceFilter == ForgeSourceFilter.CUSTOM) {
+                            OutlinedButton(onClick = { showSourceDialog = true }) {
+                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Add owner/repo or Feed")
+                            }
+                        } else if (sourceFilter == ForgeSourceFilter.LIVE_SEARCH) {
+                            Button(onClick = { vm.searchGithubBedrock(query) }) {
+                                Text("Discover Live Now")
+                            }
+                        } else {
+                            Text(
+                                "Try Live Search GitHub above, add a custom owner/repo, or browse MCPEDL / CurseForge Bedrock.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
@@ -382,7 +549,11 @@ fun ForgeScreen(vm: MainViewModel) {
                             contentScale = ContentScale.Crop
                         )
                     }
-                    Text("Author: ${item.author} • Source: ${item.sourceName}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        "Author: ${item.author} • Source: ${item.sourceName}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
                     Text(
                         "Version: ${item.version} • MC: ${item.mcCompatibility} • Updated: ${item.updatedDate}",
                         style = MaterialTheme.typography.labelSmall,
@@ -391,7 +562,11 @@ fun ForgeScreen(vm: MainViewModel) {
                     if (item.fileSizeBytes > 0L) {
                         Text("Size: ${FormatUtils.formatBytes(item.fileSizeBytes)}", style = MaterialTheme.typography.labelSmall)
                     }
-                    Text("License: ${item.licenseNote}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        "License: ${item.licenseNote}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     if (dlProgress != null) {
                         LinearProgressIndicator(progress = { dlProgress }, modifier = Modifier.fillMaxWidth())
                     }
@@ -413,7 +588,7 @@ fun ForgeScreen(vm: MainViewModel) {
                         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.pageUrl))) }
                         selectedItem = null
                     }) {
-                        Text("Open Source Page")
+                        Text("Open Releases")
                     }
                 }
             },
@@ -423,17 +598,81 @@ fun ForgeScreen(vm: MainViewModel) {
         )
     }
 
-    if (showFeedDialog) {
+    if (showSourceDialog) {
+        var repoDraft by remember { mutableStateOf("") }
         var feedDraft by remember { mutableStateOf(customFeedUrl) }
         AlertDialog(
-            onDismissRequest = { showFeedDialog = false },
-            title = { Text("Custom HTTPS Catalog Feed") },
+            onDismissRequest = { showSourceDialog = false },
+            title = { Text("Custom GitHub Repos & HTTPS Feed") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Text(
-                        "Provide an HTTPS JSON array URL of Bedrock add-ons/resource packs. Only HTTPS and .mcpack/.mcaddon/.mcworld/.zip assets are accepted.",
+                        "Connect any public GitHub Bedrock repository (owner/repo or URL). Latest .mcaddon/.mcpack/.mcworld/.zip releases load directly inside Forge.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = repoDraft,
+                            onValueChange = { repoDraft = it },
+                            placeholder = { Text("owner/repo") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = {
+                                if (repoDraft.isNotBlank()) {
+                                    vm.addCustomGithubRepo(repoDraft)
+                                    repoDraft = ""
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp)
+                        ) {
+                            Text("Add")
+                        }
+                    }
+
+                    if (customGithubRepos.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            customGithubRepos.forEach { repo ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        repo,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    IconButton(onClick = { vm.removeCustomGithubRepo(repo) }) {
+                                        Icon(
+                                            Icons.Rounded.Delete,
+                                            contentDescription = "Remove",
+                                            tint = BedrockColors.Danger,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalDivider()
+
+                    Text(
+                        "Optional HTTPS JSON Catalog Feed",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
                     )
                     OutlinedTextField(
                         value = feedDraft,
@@ -446,13 +685,16 @@ fun ForgeScreen(vm: MainViewModel) {
             },
             confirmButton = {
                 Button(onClick = {
+                    if (repoDraft.isNotBlank()) {
+                        vm.addCustomGithubRepo(repoDraft)
+                    }
                     vm.setCustomForgeFeedUrl(feedDraft)
-                    vm.refreshForgeCatalog()
-                    showFeedDialog = false
+                    vm.refreshForgeCatalog(force = true)
+                    showSourceDialog = false
                 }) { Text(stringResource(R.string.save)) }
             },
             dismissButton = {
-                TextButton(onClick = { showFeedDialog = false }) { Text(stringResource(R.string.cancel)) }
+                TextButton(onClick = { showSourceDialog = false }) { Text(stringResource(R.string.cancel)) }
             }
         )
     }
@@ -566,12 +808,14 @@ private fun ForgeItemCard(
                     )
                     Text(
                         buildString {
-                            append("MC ${item.mcCompatibility}")
+                            append(item.sourceName)
+                            append(" • MC ${item.mcCompatibility}")
                             if (item.fileSizeBytes > 0) append(" • ${FormatUtils.formatBytes(item.fileSizeBytes)}")
-                            if (item.updatedDate.isNotBlank()) append(" • ${item.updatedDate}")
                         },
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.secondary
+                        color = MaterialTheme.colorScheme.secondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 IconButton(onClick = onToggleFav) {
@@ -602,27 +846,41 @@ private fun ForgeItemCard(
                     Spacer(Modifier.width(4.dp))
                     Text("Source", maxLines = 1)
                 }
-                Button(
-                    onClick = onDownload,
-                    enabled = item.downloadUrl != null && downloadProgress == null,
-                    modifier = Modifier.weight(1.3f),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (item.hasUpdate) BedrockColors.Warning else MaterialTheme.colorScheme.primary
-                    )
-                ) {
-                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        when {
-                            downloadProgress != null -> "${(downloadProgress * 100).toInt()}%"
-                            item.hasUpdate -> "Update"
-                            item.isInstalled -> "Installed"
-                            item.downloadUrl != null -> "Download"
-                            else -> "Refresh First"
-                        },
-                        maxLines = 1
-                    )
+                if (item.downloadUrl != null) {
+                    Button(
+                        onClick = onDownload,
+                        enabled = downloadProgress == null,
+                        modifier = Modifier.weight(1.3f),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (item.hasUpdate) BedrockColors.Warning else MaterialTheme.colorScheme.primary
+                        )
+                    ) {
+                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            when {
+                                downloadProgress != null -> "${(downloadProgress * 100).toInt()}%"
+                                item.hasUpdate -> "Update"
+                                item.isInstalled -> "Installed"
+                                else -> "Download"
+                            },
+                            maxLines = 1
+                        )
+                    }
+                } else {
+                    Button(
+                        onClick = onOpenPage,
+                        modifier = Modifier.weight(1.3f),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.secondary
+                        )
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Open Releases", maxLines = 1)
+                    }
                 }
             }
         }
