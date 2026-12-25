@@ -331,6 +331,69 @@ fun AppearanceScreen(
         }
     }
 
+    var accentHex by remember { mutableStateOf("#1F9D55") }
+    var secondHex by remember { mutableStateOf("#2D8482") }
+    var bgHex by remember { mutableStateOf("#0F1013") }
+    var surfaceHex by remember { mutableStateOf("#15171C") }
+    var colorSlot by remember { mutableIntStateOf(0) }
+
+    val themeColorsPane: @Composable () -> Unit = {
+        Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("THEME COLORS (NO # CODES)", fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("Accent" to accentHex, "Neon / 2nd" to secondHex, "Background" to bgHex, "Surface" to surfaceHex).forEachIndexed { idx, (lbl, hex) ->
+                    val sel = colorSlot == idx
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(if (sel) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant)
+                            .border(0.75.dp, if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, RoundedCornerShape(4.dp))
+                            .clickable { colorSlot = idx }
+                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Box(modifier = Modifier.size(12.dp).clip(RoundedCornerShape(2.dp)).background(com.bedrockcraft.launcher.ui.components.hexToColorSafe(hex)))
+                        Text(lbl, fontSize = 10.5.sp, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal)
+                    }
+                }
+            }
+            when (colorSlot) {
+                0 -> com.bedrockcraft.launcher.ui.components.VisualColorPicker("Primary Accent", accentHex, { accentHex = it })
+                1 -> com.bedrockcraft.launcher.ui.components.VisualColorPicker("Secondary / Neon", secondHex, { secondHex = it })
+                2 -> com.bedrockcraft.launcher.ui.components.VisualColorPicker("Background", bgHex, { bgHex = it })
+                else -> com.bedrockcraft.launcher.ui.components.VisualColorPicker("Surface / Panels", surfaceHex, { surfaceHex = it })
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ClientButton("Reset Default", { vm.applyTheme(null) }, style = ClientButtonStyle.SECONDARY, modifier = Modifier.weight(1f), heightDp = 30)
+                ClientButton(
+                    "Apply Theme",
+                    {
+                        vm.saveCustomTheme(
+                            com.bedrockcraft.launcher.core.model.CustomThemeTokens(
+                                id = "appearance_custom",
+                                name = "Custom Colors",
+                                primaryHex = accentHex,
+                                secondaryHex = secondHex,
+                                bgHex = bgHex,
+                                surfaceHex = surfaceHex,
+                                surfaceHighHex = surfaceHex,
+                                textHex = "#F1F3F5",
+                                mutedTextHex = "#949CA8",
+                                outlineHex = "#2C323B",
+                                cornerRadiusDp = 6,
+                                isDark = true
+                            )
+                        )
+                    },
+                    style = ClientButtonStyle.PRIMARY,
+                    modifier = Modifier.weight(1.2f),
+                    heightDp = 30
+                )
+            }
+        }
+    }
+
     Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         // Slim profile toolbar
         Row(
@@ -372,10 +435,12 @@ fun AppearanceScreen(
                     previewCanvas(Modifier.fillMaxWidth().aspectRatio(16f / 9f).border(0.75.dp, MaterialTheme.colorScheme.outline))
                 }
                 VerticalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outline)
-                LazyColumn(modifier = Modifier.width(216.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surface.copy(alpha = 0.7f))) {
+                LazyColumn(modifier = Modifier.width(248.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surface.copy(alpha = 0.7f))) {
                     item { mediaControlsPane() }
                     item { HorizontalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outline) }
                     item { propertiesPane() }
+                    item { HorizontalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outline) }
+                    item { themeColorsPane() }
                 }
             }
         } else {
@@ -383,7 +448,7 @@ fun AppearanceScreen(
             previewCanvas(Modifier.fillMaxWidth().aspectRatio(16f / 9f))
             HorizontalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outline)
             Row(modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
-                listOf("Screens", "Media", "Adjust").forEachIndexed { idx, lbl ->
+                listOf("Screens", "Media", "Adjust", "Colors").forEachIndexed { idx, lbl ->
                     ClientTabItem(lbl, mobileTab == idx, { mobileTab = idx }, modifier = Modifier.weight(1f))
                 }
             }
@@ -392,7 +457,8 @@ fun AppearanceScreen(
                 when (mobileTab) {
                     0 -> targetsPane()
                     1 -> Column(Modifier.verticalScroll(rememberScrollState())) { mediaControlsPane() }
-                    else -> Column(Modifier.verticalScroll(rememberScrollState())) { propertiesPane() }
+                    2 -> Column(Modifier.verticalScroll(rememberScrollState())) { propertiesPane() }
+                    else -> Column(Modifier.verticalScroll(rememberScrollState())) { themeColorsPane() }
                 }
             }
         }

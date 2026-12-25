@@ -493,9 +493,14 @@ private fun CustomThemeBuilderTab(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(theme.name, style = MaterialTheme.typography.titleSmall)
-                            Text("${theme.primaryHex} / ${theme.secondaryHex} • ${theme.cornerRadiusDp}dp", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Box(modifier = Modifier.size(14.dp).clip(RoundedCornerShape(3.dp)).background(com.bedrockcraft.launcher.ui.components.hexToColorSafe(theme.primaryHex)))
+                                Box(modifier = Modifier.size(14.dp).clip(RoundedCornerShape(3.dp)).background(com.bedrockcraft.launcher.ui.components.hexToColorSafe(theme.secondaryHex)))
+                                Box(modifier = Modifier.size(14.dp).clip(RoundedCornerShape(3.dp)).background(com.bedrockcraft.launcher.ui.components.hexToColorSafe(theme.bgHex)))
+                                Text("${theme.cornerRadiusDp}dp", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                         IconButton(onClick = { onExportJson(theme) }) {
                             Icon(Icons.Rounded.ContentCopy, contentDescription = "Export JSON")

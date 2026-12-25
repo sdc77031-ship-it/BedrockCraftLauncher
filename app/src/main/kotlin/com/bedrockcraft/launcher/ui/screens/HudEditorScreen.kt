@@ -94,9 +94,7 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private val HUD_PALETTE = listOf(
-    "#E6E8EC", "#1F9D55", "#2D8482", "#4B8FBE", "#C78D2E", "#C94A4A", "#8B7EC8", "#111317", "#000000"
-)
+private val HUD_PRESET_PLACEHOLDER = Unit
 
 /**
  * Desktop-style Custom HUD Workbench:
@@ -459,27 +457,6 @@ fun HudEditorScreen(
             },
             confirmButton = { TextButton(onClick = { showAddDialog = false }) { Text("Close") } }
         )
-    }
-}
-
-@Composable
-private fun ColorSwatchRow(label: String, selectedHex: String, onSelect: (String) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(label, fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            HUD_PALETTE.forEach { hex ->
-                val c = parseHex(hex, Color.Gray)
-                val selected = hex.equals(selectedHex, ignoreCase = true)
-                Box(
-                    modifier = Modifier
-                        .size(22.dp)
-                        .clip(CircleShape)
-                        .background(c)
-                        .border(if (selected) 2.dp else 0.75.dp, if (selected) BedrockColors.Emerald else Color(0x55FFFFFF), CircleShape)
-                        .clickable { onSelect(hex) }
-                )
-            }
-        }
     }
 }
 

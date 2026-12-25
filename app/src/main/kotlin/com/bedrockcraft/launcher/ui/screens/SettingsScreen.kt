@@ -188,6 +188,40 @@ fun SettingsScreen(
                     checked = settings.animationsEnabled,
                     onCheckedChange = { v -> vm.updateSettings { it.copy(animationsEnabled = v) } }
                 )
+                var quickAccentHex by remember { mutableStateOf("#1F9D55") }
+                com.bedrockcraft.launcher.ui.components.VisualColorPicker(
+                    title = "Theme Accent / Neon Color",
+                    currentHex = quickAccentHex,
+                    onColorChanged = { quickAccentHex = it }
+                )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { vm.applyTheme(null) }, modifier = Modifier.weight(1f)) {
+                        Text("Default")
+                    }
+                    Button(
+                        onClick = {
+                            vm.saveCustomTheme(
+                                com.bedrockcraft.launcher.core.model.CustomThemeTokens(
+                                    id = "quick_accent",
+                                    name = "Quick Accent",
+                                    primaryHex = quickAccentHex,
+                                    secondaryHex = quickAccentHex,
+                                    bgHex = if (settings.themeMode == AppThemeMode.LIGHT) "#F4F5F7" else "#0F1013",
+                                    surfaceHex = if (settings.themeMode == AppThemeMode.LIGHT) "#FFFFFF" else "#15171C",
+                                    surfaceHighHex = if (settings.themeMode == AppThemeMode.LIGHT) "#EBEEF1" else "#20242A",
+                                    textHex = if (settings.themeMode == AppThemeMode.LIGHT) "#14171A" else "#F1F3F5",
+                                    mutedTextHex = if (settings.themeMode == AppThemeMode.LIGHT) "#5B6470" else "#949CA8",
+                                    outlineHex = if (settings.themeMode == AppThemeMode.LIGHT) "#D5DAE0" else "#242830",
+                                    cornerRadiusDp = 6,
+                                    isDark = settings.themeMode != AppThemeMode.LIGHT
+                                )
+                            )
+                        },
+                        modifier = Modifier.weight(1.2f)
+                    ) {
+                        Text("Apply Color")
+                    }
+                }
             }
         }
 
