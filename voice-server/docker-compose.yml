@@ -1,0 +1,39 @@
+services:
+  voice-server:
+    build: .
+    container_name: bedrockcraft-voice-server
+    restart: unless-stopped
+    ports:
+      - "8787:8787"
+    environment:
+      - PORT=8787
+      - HOST=0.0.0.0
+      - DATA_FILE=/data/store.json
+      - BRIDGE_SECRET=${BRIDGE_SECRET:-change-me-bedrock-bridge-secret}
+      - STUN_URLS=${STUN_URLS:-stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302}
+      - TURN_URL=${TURN_URL:-}
+      - TURN_USERNAME=${TURN_USERNAME:-}
+      - TURN_CREDENTIAL=${TURN_CREDENTIAL:-}
+    volumes:
+      - voice_data:/data
+
+  # Optional coturn TURN relay for players behind symmetric NAT / strict mobile 4G/5G carriers.
+  # Uncomment and replace YOUR_PUBLIC_IP and credentials before starting with: docker compose --profile turn up -d
+  # coturn:
+  #   image: coturn/coturn:latest
+  #   container_name: bedrockcraft-coturn
+  #   profiles: ["turn"]
+  #   restart: unless-stopped
+  #   network_mode: host
+  #   command:
+  #     - -n
+  #     - --log-file=stdout
+  #     - --realm=voice.example.com
+  #     - --lt-cred-mech
+  #     - --user=bedrock:REPLACE_STRONG_PASSWORD
+  #     - --external-ip=YOUR_PUBLIC_IP
+  #     - --min-port=49152
+  #     - --max-port=49252
+
+volumes:
+  voice_data:

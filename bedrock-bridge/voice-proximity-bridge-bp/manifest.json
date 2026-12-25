@@ -1,0 +1,30 @@
+{
+  "format_version": 2,
+  "header": {
+    "name": "BedrockCraft Proximity Voice Bridge",
+    "description": "Streams real player coordinates (x, y, z, dimension, team tag) from a Bedrock Dedicated Server to BedrockCraft Voice Server for true Proximity Voice Chat.",
+    "uuid": "7b9a43f2-2d4c-4c0a-9b88-1d0f4e6a3201",
+    "version": [1, 0, 0],
+    "min_engine_version": [1, 21, 0]
+  },
+  "modules": [
+    {
+      "description": "Proximity Coordinate Bridge Script",
+      "type": "script",
+      "language": "javascript",
+      "uuid": "7b9a43f2-2d4c-4c0a-9b88-1d0f4e6a3202",
+      "version": [1, 0, 0],
+      "entry": "scripts/main.js"
+    }
+  ],
+  "dependencies": [
+    {
+      "module_name": "@minecraft/server",
+      "version": "1.13.0"
+    },
+    {
+      "module_name": "@minecraft/server-net",
+      "version": "1.0.0-beta"
+    }
+  ]
+}

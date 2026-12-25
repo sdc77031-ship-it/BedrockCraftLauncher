@@ -1,0 +1,11 @@
+-keep class org.webrtc.** { *; }
+-dontwarn org.webrtc.**
+-keep class com.bedrockcraft.launcher.core.network.** { *; }
+-keep class com.bedrockcraft.launcher.core.model.** { *; }
+-keep class com.bedrockcraft.launcher.feature.versions.** { *; }
+-keep class com.mojang.** { *; }
+-keep class com.microsoft.** { *; }
+-keep class com.xbox.** { *; }
+-keep class org.fmod.** { *; }
+-keep class com.google.gson.** { *; }
+-keepattributes *Annotation*, Signature

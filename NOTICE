@@ -1,0 +1,20 @@
+BedrockCraft Launcher — Third-Party Notices
+
+This project incorporates the `:minecraft` Android compatibility shim module
+(`minecraft/`) adapted from:
+
+  LiteLDev/LeviLauncher-Android
+  https://github.com/LiteLDev/LeviLauncher-Android
+  Copyright (c) LeviMC and contributors
+  Licensed under the Apache License, Version 2.0 (see LICENSE-APACHE-2.0.txt)
+
+Changes made in BedrockCraft Launcher:
+- Adjusted `minecraft/build.gradle.kts` to align with BedrockCraft Launcher's
+  Gradle version catalog (Kotlin 2.0.21, AGP 8.6.1, Room 2.6.1, compileSdk 35/36).
+- Multi-version APK instance management, ELF64/16KB inspection, isolated storage,
+  world backups, native loader trampoline (`libbcl_loader.so`), Compose UI, and
+  WebRTC/Opus Voice Chat were developed independently for BedrockCraft Launcher.
+
+No closed-source `libgxcore.so` or DRM/license-bypass components are included.
+Launching imported Minecraft Bedrock APKs validates a legitimate Google Play
+installation of `com.mojang.minecraftpe`.
