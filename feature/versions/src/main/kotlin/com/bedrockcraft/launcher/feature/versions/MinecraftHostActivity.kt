@@ -80,6 +80,7 @@ class MinecraftHostActivity : MainActivity() {
     }
 
     private var gamePackageManager: GamePackageManager? = null
+    private var inGameMenuLayer: InGameMenuLayer? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         NativeLoaderBridge.installCrashHandler(CrashLogStore.crashFile(applicationContext).absolutePath)
@@ -137,6 +138,8 @@ class MinecraftHostActivity : MainActivity() {
             // Pass null if restoring after process death so GameActivity doesn't read stale native state.
             super.onCreate(if (savedInstanceState != null) null else savedInstanceState)
             setStage("host_after_super_onCreate")
+            // Attach LeviLauncher-style in-window button & panel directly inside game Activity window
+            inGameMenuLayer = InGameMenuLayer(this, instance?.versionName ?: "Bedrock").also { it.attach() }
         } catch (t: Throwable) {
             recordCrash(t)
             finish()
@@ -146,8 +149,25 @@ class MinecraftHostActivity : MainActivity() {
     override fun onResume() {
         setStage("host_onResume")
         super.onResume()
+        inGameMenuLayer?.onResume()
         // Game reached resumed state alive; clear pending breadcrumb
         CrashLogStore.clearStep(applicationContext)
+    }
+
+    override fun onDestroy() {
+        inGameMenuLayer?.detach()
+        inGameMenuLayer = null
+        super.onDestroy()
+    }
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK && inGameMenuLayer?.isPanelOpen == true) {
+            if (event.action == android.view.KeyEvent.ACTION_UP) {
+                inGameMenuLayer?.closePanel()
+            }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     private fun setStage(stage: String) {
