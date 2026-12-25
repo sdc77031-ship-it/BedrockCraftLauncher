@@ -49,14 +49,24 @@ class ForgeCatalogRepository(
         private const val KEY_LAST_REFRESH_MS = "last_refresh_ms"
         private const val KEY_CUSTOM_REPOS = "custom_github_repos"
         private const val KEY_CUSTOM_FEED_URL = "custom_feed_url"
+        private const val KEY_GITHUB_PROXY = "github_proxy_url"
         private const val CACHE_TTL_MS = 30L * 60L * 1000L // 30 min TTL to respect GitHub 60 req/hr limit
         private val REPO_PATTERN = Regex("^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
         private const val MAX_CONCURRENT_REQUESTS = 4
 
+        const val PROXY_GH_ORG = "https://gh-proxy.org/"
         const val SOURCE_VERIFIED_GITHUB = "GitHub Releases"
         const val SOURCE_LIVE_SEARCH = "GitHub Search"
         const val SOURCE_CUSTOM_REPO = "Custom GitHub"
         const val SOURCE_CUSTOM_FEED = "Custom Feed"
+
+        fun wrapWithProxy(url: String, proxyBase: String): String {
+            val p = proxyBase.trim()
+            if (p.isBlank()) return url
+            val cleanProxy = if (p.endsWith("/")) p else "$p/"
+            val isGithub = url.startsWith("https://github.com/") || url.startsWith("https://raw.githubusercontent.com/")
+            return if (isGithub && !url.startsWith(cleanProxy)) "$cleanProxy$url" else url
+        }
     }
 
     private data class SeedRepo(
@@ -246,6 +256,12 @@ class ForgeCatalogRepository(
 
     fun setCustomFeedUrl(url: String) {
         prefs.edit().putString(KEY_CUSTOM_FEED_URL, url.trim()).apply()
+    }
+
+    fun getGithubProxyUrl(): String = prefs.getString(KEY_GITHUB_PROXY, "").orEmpty()
+
+    fun setGithubProxyUrl(url: String) {
+        prefs.edit().putString(KEY_GITHUB_PROXY, url.trim()).apply()
     }
 
     private fun normalizeRepo(raw: String): String? {
@@ -542,7 +558,7 @@ class ForgeCatalogRepository(
                 updatedDate = published,
                 category = seed.category,
                 coverUrl = "https://opengraph.githubassets.com/1/${seed.repo}",
-                downloadUrl = chosenUrl,
+                downloadUrl = chosenUrl?.let { wrapWithProxy(it, getGithubProxyUrl()) },
                 assetFileName = chosenName,
                 pageUrl = htmlUrl,
                 sourceName = sourceName,

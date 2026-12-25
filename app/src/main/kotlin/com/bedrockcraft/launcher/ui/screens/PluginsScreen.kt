@@ -68,6 +68,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bedrockcraft.launcher.MainViewModel
 import com.bedrockcraft.launcher.R
@@ -421,13 +422,29 @@ private fun CustomThemeBuilderTab(
                             )
                         }
                     }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = primaryHex, onValueChange = { primaryHex = it }, label = { Text("Primary #") }, singleLine = true, modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = secondaryHex, onValueChange = { secondaryHex = it }, label = { Text("Accent #") }, singleLine = true, modifier = Modifier.weight(1f))
+                    var activeColorSlot by remember { mutableStateOf(0) }
+                    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("Primary" to primaryHex, "Accent" to secondaryHex, "Background" to bgHex, "Surface" to surfaceHex).forEachIndexed { idx, (label, hex) ->
+                            FilterChip(
+                                selected = activeColorSlot == idx,
+                                onClick = { activeColorSlot = idx },
+                                label = { Text(label, fontSize = 11.sp) },
+                                leadingIcon = {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(12.dp)
+                                            .clip(RoundedCornerShape(2.dp))
+                                            .background(com.bedrockcraft.launcher.ui.components.hexToColorSafe(hex))
+                                    )
+                                }
+                            )
+                        }
                     }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = bgHex, onValueChange = { bgHex = it }, label = { Text("Background #") }, singleLine = true, modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = surfaceHex, onValueChange = { surfaceHex = it }, label = { Text("Surface #") }, singleLine = true, modifier = Modifier.weight(1f))
+                    when (activeColorSlot) {
+                        0 -> com.bedrockcraft.launcher.ui.components.VisualColorPicker("Primary Color", primaryHex, { primaryHex = it })
+                        1 -> com.bedrockcraft.launcher.ui.components.VisualColorPicker("Accent Color", secondaryHex, { secondaryHex = it })
+                        2 -> com.bedrockcraft.launcher.ui.components.VisualColorPicker("Background Color", bgHex, { bgHex = it })
+                        else -> com.bedrockcraft.launcher.ui.components.VisualColorPicker("Surface Color", surfaceHex, { surfaceHex = it })
                     }
                     Text("Corner Radius: ${radius.toInt()} dp", style = MaterialTheme.typography.labelMedium)
                     Slider(value = radius, onValueChange = { radius = it }, valueRange = 4f..24f)

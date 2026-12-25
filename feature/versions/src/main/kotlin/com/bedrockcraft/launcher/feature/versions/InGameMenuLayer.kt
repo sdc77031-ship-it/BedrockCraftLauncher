@@ -23,6 +23,7 @@ import android.util.TypedValue
 import android.view.Choreographer
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
 import android.view.TextureView
@@ -36,12 +37,15 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import com.bedrockcraft.launcher.core.common.AppearanceStore
+import com.bedrockcraft.launcher.core.common.GameControlsStore
 import com.bedrockcraft.launcher.core.model.AppearanceProfile
 import com.bedrockcraft.launcher.core.model.BackgroundScaleMode
+import com.bedrockcraft.launcher.core.model.GameControlsConfig
 import com.bedrockcraft.launcher.core.model.HudFontFamily
 import com.bedrockcraft.launcher.core.model.HudShapeType
 import com.bedrockcraft.launcher.core.model.HudWidgetConfig
 import com.bedrockcraft.launcher.core.model.HudWidgetType
+import com.bedrockcraft.launcher.core.model.VirtualKeyButton
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -101,6 +105,7 @@ class InGameMenuLayer(
 
     private var rootLayer: FrameLayout? = null
     private var hudLayer: FrameLayout? = null
+    private var keysLayer: FrameLayout? = null
     private var menuButton: MenuFabView? = null
     private var panelBackdrop: FrameLayout? = null
     private var sizeSeek: SeekBar? = null
@@ -108,13 +113,18 @@ class InGameMenuLayer(
     private var opacitySeek: SeekBar? = null
     private var opacityLabel: TextView? = null
     private var hudToggleBtn: TextView? = null
+    private var keysToggleBtn: TextView? = null
+    private var keysEditBtn: TextView? = null
 
     private var isAttached = false
     var isPanelOpen: Boolean = false
         private set
 
-    // Active Appearance Profile & dynamic HUD widget bindings
+    // Active Appearance Profile, Virtual Keycaps & dynamic HUD widget bindings
     private var activeProfile: AppearanceProfile = AppearanceStore.presetMinimal()
+    private var controlsConfig: GameControlsConfig = GameControlsStore.presetMinimal()
+    private var keysEditMode: Boolean = false
+    private val toggledKeys = mutableSetOf<Int>()
     private val dynamicTextViews = mutableListOf<Pair<HudWidgetType, TextView>>()
     private val activePlayers = mutableListOf<Triple<MediaPlayer, Long, Long>>() // player, startMs, endMs
     private val clockFmt = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
@@ -186,6 +196,7 @@ class InGameMenuLayer(
     private val layoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
         applyButtonBounds()
         layoutHudWidgets()
+        layoutVirtualKeys()
     }
 
     fun attach() {
@@ -197,14 +208,25 @@ class InGameMenuLayer(
             runCatching {
                 loadPrefs()
                 activeProfile = AppearanceStore.getActive(activity.applicationContext)
+                controlsConfig = GameControlsStore.load(activity.applicationContext)
                 buildViews(content)
                 isAttached = true
                 rebuildHudWidgets()
+                rebuildVirtualKeys()
                 startLoops()
-                LaunchSession.log("ingame_menu", "attached_in_window_hud=${activeProfile.hudWidgets.count { it.enabled }}")
-                Log.i(TAG, "Attached in-window menu & HUD inside MinecraftHostActivity")
+                LaunchSession.log("ingame_menu", "attached_in_window_hud=${activeProfile.hudWidgets.count { it.enabled }}_keys=${controlsConfig.buttons.size}")
+                Log.i(TAG, "Attached in-window menu, HUD & virtual keycaps inside MinecraftHostActivity")
             }.onFailure { err ->
                 Log.e(TAG, "Failed to attach in-game menu layer", err)
+            }
+        }
+    }
+
+    fun maybeRequestUnbufferedTouch(event: MotionEvent) {
+        if (!controlsConfig.unbufferedTouchEnabled) return
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            runCatching {
+                activity.window?.decorView?.requestUnbufferedDispatch(event)
             }
         }
     }
@@ -230,13 +252,16 @@ class InGameMenuLayer(
         }
         runCatching {
             activeProfile = AppearanceStore.getActive(activity.applicationContext)
+            controlsConfig = GameControlsStore.load(activity.applicationContext)
             rebuildHudWidgets()
+            rebuildVirtualKeys()
             activePlayers.forEach { (mp, _, _) -> runCatching { mp.start() } }
             startLoops()
             rootLayer?.post {
                 rootLayer?.bringToFront()
                 applyButtonBounds()
                 layoutHudWidgets()
+                layoutVirtualKeys()
             }
         }
     }
@@ -379,13 +404,24 @@ class InGameMenuLayer(
             )
         )
 
+        val keys = FrameLayout(activity).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+            isClickable = false
+            isFocusable = false
+        }
+
         root.addView(hud)
+        root.addView(keys)
         root.addView(fab)
         root.addView(backdrop)
         content.addView(root)
 
         rootLayer = root
         hudLayer = hud
+        keysLayer = keys
         menuButton = fab
         panelBackdrop = backdrop
 
@@ -393,6 +429,149 @@ class InGameMenuLayer(
         root.post {
             applyButtonBounds()
             layoutHudWidgets()
+            layoutVirtualKeys()
+        }
+    }
+
+    private fun rebuildVirtualKeys() {
+        val layer = keysLayer ?: return
+        layer.removeAllViews()
+        if (!controlsConfig.enabled) {
+            layer.visibility = View.GONE
+            return
+        }
+        layer.visibility = View.VISIBLE
+        for (btn in controlsConfig.buttons.filter { it.visible }) {
+            val view = buildVirtualKeyView(btn)
+            layer.addView(view)
+        }
+        layoutVirtualKeys()
+    }
+
+    private fun buildVirtualKeyView(btn: VirtualKeyButton): TextView {
+        val isLatched = btn.toggleMode && toggledKeys.contains(btn.keyCode)
+        val tv = TextView(activity).apply {
+            tag = btn
+            text = btn.label
+            gravity = Gravity.CENTER
+            setTextColor(COLOR_TEXT_MAIN)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            alpha = btn.opacity.coerceIn(0.15f, 1f)
+            background = GradientDrawable().apply {
+                setColor(if (isLatched) 0xCC1F9D55.toInt() else 0xAA12161B.toInt())
+                cornerRadius = dp(6).toFloat()
+                setStroke(dp(1), if (keysEditMode) 0xFFF59E0B.toInt() else if (isLatched) 0xFF2EC46A.toInt() else 0x66FFFFFF)
+            }
+            layoutParams = FrameLayout.LayoutParams(dp(btn.widthDp), dp(btn.heightDp))
+        }
+
+        var dragStartX = 0f
+        var dragStartY = 0f
+        var viewStartX = 0f
+        var viewStartY = 0f
+
+        tv.setOnTouchListener { v, event ->
+            val currentCfg = v.tag as? VirtualKeyButton ?: return@setOnTouchListener false
+            if (keysEditMode) {
+                val parent = keysLayer ?: return@setOnTouchListener false
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        dragStartX = event.rawX
+                        dragStartY = event.rawY
+                        viewStartX = v.x
+                        viewStartY = v.y
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val maxX = (parent.width - v.width).coerceAtLeast(1)
+                        val maxY = (parent.height - v.height).coerceAtLeast(1)
+                        v.x = (viewStartX + (event.rawX - dragStartX)).coerceIn(0f, maxX.toFloat())
+                        v.y = (viewStartY + (event.rawY - dragStartY)).coerceIn(0f, maxY.toFloat())
+                        true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        val maxX = (parent.width - v.width).coerceAtLeast(1)
+                        val maxY = (parent.height - v.height).coerceAtLeast(1)
+                        val newXf = (v.x / maxX.toFloat()).coerceIn(0.02f, 0.96f)
+                        val newYf = (v.y / maxY.toFloat()).coerceIn(0.04f, 0.94f)
+                        val updatedBtn = currentCfg.copy(xFraction = newXf, yFraction = newYf)
+                        v.tag = updatedBtn
+                        controlsConfig = controlsConfig.copy(
+                            buttons = controlsConfig.buttons.map { if (it.id == updatedBtn.id) updatedBtn else it }
+                        )
+                        GameControlsStore.save(activity.applicationContext, controlsConfig)
+                        true
+                    }
+                    else -> false
+                }
+            } else {
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        if (currentCfg.isHideHudAction) {
+                            val hudVis = hudLayer?.visibility == View.VISIBLE
+                            hudLayer?.visibility = if (hudVis) View.GONE else View.VISIBLE
+                            dispatchVirtualKey(currentCfg.keyCode, KeyEvent.ACTION_DOWN)
+                            dispatchVirtualKey(currentCfg.keyCode, KeyEvent.ACTION_UP)
+                        } else if (currentCfg.toggleMode) {
+                            val nowOn = if (toggledKeys.contains(currentCfg.keyCode)) {
+                                toggledKeys.remove(currentCfg.keyCode)
+                                dispatchVirtualKey(currentCfg.keyCode, KeyEvent.ACTION_UP)
+                                false
+                            } else {
+                                toggledKeys.add(currentCfg.keyCode)
+                                dispatchVirtualKey(currentCfg.keyCode, KeyEvent.ACTION_DOWN)
+                                true
+                            }
+                            (v.background as? GradientDrawable)?.apply {
+                                setColor(if (nowOn) 0xCC1F9D55.toInt() else 0xAA12161B.toInt())
+                                setStroke(dp(1), if (nowOn) 0xFF2EC46A.toInt() else 0x66FFFFFF)
+                            }
+                        } else {
+                            (v.background as? GradientDrawable)?.setColor(0xCC1F9D55.toInt())
+                            dispatchVirtualKey(currentCfg.keyCode, KeyEvent.ACTION_DOWN)
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        if (!currentCfg.isHideHudAction && !currentCfg.toggleMode) {
+                            (v.background as? GradientDrawable)?.setColor(0xAA12161B.toInt())
+                            dispatchVirtualKey(currentCfg.keyCode, KeyEvent.ACTION_UP)
+                        }
+                        true
+                    }
+                    else -> false
+                }
+            }
+        }
+        return tv
+    }
+
+    private fun layoutVirtualKeys() {
+        val layer = keysLayer ?: return
+        if (layer.width <= 0 || layer.height <= 0) return
+        val w = layer.width
+        val h = layer.height
+        for (i in 0 until layer.childCount) {
+            val child = layer.getChildAt(i)
+            val cfg = child.tag as? VirtualKeyButton ?: continue
+            val cw = child.layoutParams?.width ?: dp(cfg.widthDp)
+            val ch = child.layoutParams?.height ?: dp(cfg.heightDp)
+            val maxX = (w - cw).coerceAtLeast(1)
+            val maxY = (h - ch).coerceAtLeast(1)
+            child.x = (cfg.xFraction * maxX).coerceIn(0f, maxX.toFloat())
+            child.y = (cfg.yFraction * maxY).coerceIn(0f, maxY.toFloat())
+        }
+    }
+
+    private fun dispatchVirtualKey(keyCode: Int, action: Int) {
+        val now = SystemClock.uptimeMillis()
+        runCatching {
+            val event = KeyEvent(now, now, action, keyCode, 0)
+            activity.dispatchKeyEvent(event)
+        }.onFailure { err ->
+            Log.w(TAG, "dispatchVirtualKey failed for key=$keyCode", err)
         }
     }
 
@@ -764,9 +943,39 @@ class InGameMenuLayer(
         opacitySeek = oSeek; ctrlCard.addView(oSeek)
         body.addView(ctrlCard)
 
+        // Virtual Keycaps quick toggles (real KeyEvent dispatch inside game window)
+        val keysRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
+        }
+        val kToggle = makeChipButton(if (controlsConfig.enabled) "Keys: ON" else "Keys: OFF") {
+            controlsConfig = GameControlsStore.save(activity.applicationContext, controlsConfig.copy(enabled = !controlsConfig.enabled))
+            keysToggleBtn?.text = if (controlsConfig.enabled) "Keys: ON" else "Keys: OFF"
+            if (!controlsConfig.enabled) {
+                keysEditMode = false
+                keysEditBtn?.text = "Move Keys"
+            }
+            rebuildVirtualKeys()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(32), 1f).apply { marginEnd = dp(6) }
+        }
+        keysToggleBtn = kToggle
+        val kEdit = makeChipButton(if (keysEditMode) "Done Moving" else "Move Keys") {
+            keysEditMode = !keysEditMode
+            keysEditBtn?.text = if (keysEditMode) "Done Moving" else "Move Keys"
+            rebuildVirtualKeys()
+            if (keysEditMode) closePanel()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(32), 1f)
+        }
+        keysEditBtn = kEdit
+        keysRow.addView(kToggle)
+        keysRow.addView(kEdit)
+        body.addView(keysRow)
+
         // Active Profile hint
         body.addView(TextView(activity).apply {
-            text = "Profile: ${activeProfile.name} (${activeProfile.hudWidgets.count { it.enabled }} widgets). Edit positions, images & videos inside Launcher → Custom HUD Editor."
+            text = "Profile: ${activeProfile.name} (${activeProfile.hudWidgets.count { it.enabled }} widgets). Edit positions, images & videos inside Launcher -> Custom HUD Editor."
             setTextColor(COLOR_TEXT_MUTED)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }

@@ -22,7 +22,9 @@ class VersionsRepository(private val context: Context) {
     val storage = InstanceStorageManager(context)
     private val importer = ApkInstanceImporter(context, storage)
     private val worldBackup = WorldBackupManager(context, storage)
-    private val optionsManager = InstanceOptionsManager(storage)
+    val worldTools = WorldToolsManager(context, storage)
+    val mcModpack = McModpackManager(context, storage)
+    val optionsManager = InstanceOptionsManager(storage)
 
     private val _instances = MutableStateFlow<List<GameInstance>>(emptyList())
     val instances: StateFlow<List<GameInstance>> = _instances.asStateFlow()

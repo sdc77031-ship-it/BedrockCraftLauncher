@@ -150,6 +150,7 @@ class MinecraftHostActivity : MainActivity() {
         setStage("host_onResume")
         super.onResume()
         inGameMenuLayer?.onResume()
+        GameForegroundService.start(applicationContext, MinecraftRuntimeHolder.preparedInstance?.versionName ?: "Bedrock")
         // Game reached resumed state alive; clear pending breadcrumb
         CrashLogStore.clearStep(applicationContext)
     }
@@ -160,12 +161,14 @@ class MinecraftHostActivity : MainActivity() {
     }
 
     override fun onDestroy() {
+        GameForegroundService.stop(applicationContext)
         inGameMenuLayer?.detach()
         inGameMenuLayer = null
         super.onDestroy()
     }
 
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        inGameMenuLayer?.maybeRequestUnbufferedTouch(ev)
         inGameMenuLayer?.onGameTouchEvent(ev)
         return super.dispatchTouchEvent(ev)
     }

@@ -402,9 +402,10 @@ fun ForgeScreen(vm: MainViewModel) {
     if (showSourceDialog) {
         var repoDraft by remember { mutableStateOf("") }
         var feedDraft by remember { mutableStateOf(customFeedUrl) }
+        var proxyDraft by remember(showSourceDialog) { mutableStateOf(vm.githubProxyUrl.value) }
         AlertDialog(
             onDismissRequest = { showSourceDialog = false },
-            title = { Text("GitHub Repos & HTTPS Feed", style = MaterialTheme.typography.titleMedium) },
+            title = { Text("GitHub Repos, Proxy & Feed", style = MaterialTheme.typography.titleMedium) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -420,12 +421,30 @@ fun ForgeScreen(vm: MainViewModel) {
                         }
                     }
                     HorizontalDivider()
+                    Text("GitHub Download Proxy (for slow/blocked GitHub)", fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        com.bedrockcraft.launcher.ui.components.ClientButton(
+                            "Direct",
+                            style = if (proxyDraft.isBlank()) com.bedrockcraft.launcher.ui.components.ClientButtonStyle.PRIMARY else com.bedrockcraft.launcher.ui.components.ClientButtonStyle.SECONDARY,
+                            onClick = { proxyDraft = "" },
+                            heightDp = 26
+                        )
+                        com.bedrockcraft.launcher.ui.components.ClientButton(
+                            "gh-proxy.org",
+                            style = if (proxyDraft == "https://gh-proxy.org/") com.bedrockcraft.launcher.ui.components.ClientButtonStyle.PRIMARY else com.bedrockcraft.launcher.ui.components.ClientButtonStyle.SECONDARY,
+                            onClick = { proxyDraft = "https://gh-proxy.org/" },
+                            heightDp = 26
+                        )
+                    }
+                    OutlinedTextField(value = proxyDraft, onValueChange = { proxyDraft = it }, placeholder = { Text("https://gh-proxy.org/ (empty = direct)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    HorizontalDivider()
                     OutlinedTextField(value = feedDraft, onValueChange = { feedDraft = it }, placeholder = { Text("https://example.com/catalog.json") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
             },
             confirmButton = {
                 Button(onClick = {
                     if (repoDraft.isNotBlank()) vm.addCustomGithubRepo(repoDraft)
+                    vm.setGithubProxyUrl(proxyDraft)
                     vm.setCustomForgeFeedUrl(feedDraft)
                     vm.refreshForgeCatalog(force = true)
                     showSourceDialog = false

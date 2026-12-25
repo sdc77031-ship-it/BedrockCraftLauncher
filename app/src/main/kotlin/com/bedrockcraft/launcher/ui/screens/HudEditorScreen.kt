@@ -363,10 +363,10 @@ fun HudEditorScreen(
                         }
                     }
                     LabeledSlider("Font Size", "${w.textSizeSp.roundToInt()}sp", w.textSizeSp, 8f..28f) { v -> updateWidget(w.id) { it.copy(textSizeSp = v) } }
-                    ColorSwatchRow("Text", w.textColorHex) { hex -> updateWidget(w.id) { it.copy(textColorHex = hex) } }
+                    com.bedrockcraft.launcher.ui.components.VisualColorPicker("Text Color", w.textColorHex, { hex -> updateWidget(w.id) { it.copy(textColorHex = hex) } })
                 }
-                ColorSwatchRow("Background", w.bgColorHex) { hex -> updateWidget(w.id) { it.copy(bgColorHex = hex) } }
-                ColorSwatchRow("Border", w.borderColorHex) { hex -> updateWidget(w.id) { it.copy(borderColorHex = hex) } }
+                com.bedrockcraft.launcher.ui.components.VisualColorPicker("Background Color", w.bgColorHex, { hex -> updateWidget(w.id) { it.copy(bgColorHex = hex) } })
+                com.bedrockcraft.launcher.ui.components.VisualColorPicker("Border Color", w.borderColorHex, { hex -> updateWidget(w.id) { it.copy(borderColorHex = hex) } })
             }
         }
     }

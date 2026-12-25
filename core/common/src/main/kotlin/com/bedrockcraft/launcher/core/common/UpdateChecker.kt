@@ -48,6 +48,7 @@ object UpdateChecker {
                     .ifBlank { json.optString("changelog") }
                     .take(1500)
                 val downloadUrl = extractApkUrl(json)
+                    ?: extractApkUrlFromText(notes)
                     ?: json.optString("downloadUrl").takeIf { it.isNotBlank() }
                     ?: json.optString("html_url").takeIf { it.isNotBlank() }
 
@@ -68,6 +69,13 @@ object UpdateChecker {
         }.getOrElse { err ->
             UpdateCheckResult.Error(err.localizedMessage ?: err.javaClass.simpleName)
         }
+    }
+
+    const val DEFAULT_FEED_URL = "https://api.github.com/repos/sdc77031-ship-it/BedrockCraftLauncher/releases/latest"
+
+    fun extractApkUrlFromText(text: String): String? {
+        val regex = Regex("""https://[^\s\)\]"']+\.apk\b""", RegexOption.IGNORE_CASE)
+        return regex.find(text)?.value
     }
 
     private fun extractApkUrl(json: JSONObject): String? {

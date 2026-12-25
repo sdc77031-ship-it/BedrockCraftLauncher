@@ -98,6 +98,7 @@ import com.bedrockcraft.launcher.ui.components.ClientIconButton
 import com.bedrockcraft.launcher.ui.components.CustomBackgroundLayer
 import com.bedrockcraft.launcher.ui.screens.AddonsScreen
 import com.bedrockcraft.launcher.ui.screens.AppearanceScreen
+import com.bedrockcraft.launcher.ui.screens.DiagnosticsAndToolsScreen
 import com.bedrockcraft.launcher.ui.screens.ForgeScreen
 import com.bedrockcraft.launcher.ui.screens.HomeScreen
 import com.bedrockcraft.launcher.ui.screens.HudEditorScreen
@@ -105,12 +106,15 @@ import com.bedrockcraft.launcher.ui.screens.InGameControlsScreen
 import com.bedrockcraft.launcher.ui.screens.LaunchHistoryScreen
 import com.bedrockcraft.launcher.ui.screens.PerformanceScreen
 import com.bedrockcraft.launcher.ui.screens.PluginsScreen
+import com.bedrockcraft.launcher.ui.screens.QuickLaunchScreen
 import com.bedrockcraft.launcher.ui.screens.ScreenshotsScreen
 import com.bedrockcraft.launcher.ui.screens.ServersScreen
 import com.bedrockcraft.launcher.ui.screens.SettingsScreen
 import com.bedrockcraft.launcher.ui.screens.VersionsScreen
+import com.bedrockcraft.launcher.ui.screens.VirtualKeysScreen
 import com.bedrockcraft.launcher.ui.screens.VoiceAndSocialScreen
 import com.bedrockcraft.launcher.ui.screens.WorldsManagerScreen
+import com.bedrockcraft.launcher.ui.screens.XboxAccountsScreen
 import com.bedrockcraft.launcher.ui.theme.BedrockColors
 import com.bedrockcraft.launcher.ui.theme.BedrockCraftTheme
 import kotlinx.coroutines.launch
@@ -430,6 +434,10 @@ class MainActivity : AppCompatActivity() {
                                                 "servers" -> stringResource(R.string.nav_servers)
                                                 "performance" -> stringResource(R.string.perf_title)
                                                 "worlds" -> stringResource(R.string.worlds_title)
+                                                "quick_launch" -> "Quick Launch (minecraft://)"
+                                                "xbox_accounts" -> "Xbox Accounts"
+                                                "virtual_keys" -> "Virtual Keycaps (In-Game)"
+                                                "diagnostics" -> "Diagnostics & Tools"
                                                 "screenshots" -> stringResource(R.string.screenshots_title)
                                                 "history" -> stringResource(R.string.history_title)
                                                 else -> stringResource(currentTab.labelRes)
@@ -452,14 +460,14 @@ class MainActivity : AppCompatActivity() {
                                                 sizeDp = 26
                                             )
                                         }
-                                        // Compact user profile badge at top
+                                        // Compact user profile badge at top — opens Xbox Multi-Account Manager
                                         Row(
                                             modifier = Modifier
                                                 .height(24.dp)
                                                 .clip(RoundedCornerShape(4.dp))
                                                 .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
                                                 .border(0.5.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(4.dp))
-                                                .clickable { navigateToTab(NavTab.Home) }
+                                                .clickable { overlayRoute = "xbox_accounts" }
                                                 .padding(horizontal = 6.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -513,7 +521,11 @@ class MainActivity : AppCompatActivity() {
                                                 onNavigateForge = { navigateToTab(NavTab.Forge) },
                                                 onNavigatePlugins = { navigateToTab(NavTab.Plugins) },
                                                 onNavigateAppearance = { overlayRoute = "appearance" },
-                                                onNavigateHudEditor = { overlayRoute = "hud_editor" }
+                                                onNavigateHudEditor = { overlayRoute = "hud_editor" },
+                                                onNavigateQuickLaunch = { overlayRoute = "quick_launch" },
+                                                onNavigateXboxAccounts = { overlayRoute = "xbox_accounts" },
+                                                onNavigateVirtualKeys = { overlayRoute = "virtual_keys" },
+                                                onNavigateDiagnostics = { overlayRoute = "diagnostics" }
                                             )
                                             NavTab.Versions -> VersionsScreen(
                                                 vm = viewModel,
@@ -569,6 +581,10 @@ class MainActivity : AppCompatActivity() {
                                                 "servers" -> ServersScreen(vm = viewModel)
                                                 "performance" -> PerformanceScreen(vm = viewModel, onBack = { overlayRoute = null })
                                                 "worlds" -> WorldsManagerScreen(vm = viewModel, onBack = { overlayRoute = null })
+                                                "quick_launch" -> QuickLaunchScreen(vm = viewModel, onBack = { overlayRoute = null })
+                                                "xbox_accounts" -> XboxAccountsScreen(vm = viewModel, onBack = { overlayRoute = null })
+                                                "virtual_keys" -> VirtualKeysScreen(vm = viewModel, onBack = { overlayRoute = null })
+                                                "diagnostics" -> DiagnosticsAndToolsScreen(vm = viewModel, onBack = { overlayRoute = null })
                                                 "screenshots" -> ScreenshotsScreen(vm = viewModel, onBack = { overlayRoute = null })
                                                 "history" -> LaunchHistoryScreen(vm = viewModel, onBack = { overlayRoute = null })
                                             }
@@ -640,14 +656,26 @@ class MainActivity : AppCompatActivity() {
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent?.action == Intent.ACTION_VIEW) {
             val uri = intent.data ?: return
+            if (uri.scheme.equals("minecraft", ignoreCase = true)) {
+                viewModel.emitMessage("Received Quick Launch URI: ${uri.toString().take(80)}")
+                return
+            }
             val path = uri.toString().lowercase()
             val mime = intent.type?.lowercase().orEmpty()
             val isPlugin = path.endsWith(".bclplugin.json") || path.endsWith(".bclplugin")
+            val isModpack = path.endsWith(".mcmodpack")
             val isAddon = path.endsWith(".mcaddon") || path.endsWith(".mcpack") || path.endsWith(".mcworld")
             val isApkBundle = mime == "application/vnd.android.package-archive" ||
                 path.endsWith(".apks") || path.endsWith(".xapk") || path.endsWith(".apkm") || path.endsWith(".apk")
             if (isPlugin) {
                 viewModel.importPluginFromUri(uri)
+            } else if (isModpack) {
+                val target = viewModel.instances.value.firstOrNull { it.isPrimary } ?: viewModel.instances.value.firstOrNull()
+                if (target != null) {
+                    viewModel.importMcModpack(target.id, uri, overwriteOptions = true)
+                } else {
+                    viewModel.emitMessage("Import a Minecraft instance before importing .mcmodpack")
+                }
             } else if (isApkBundle) {
                 viewModel.importApkInstance(uri)
             } else if (isAddon || uri.scheme == "content") {

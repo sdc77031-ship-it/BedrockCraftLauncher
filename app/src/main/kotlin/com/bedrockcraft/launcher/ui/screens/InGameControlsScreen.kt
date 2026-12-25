@@ -293,7 +293,7 @@ fun InGameControlsScreen(
                             )
                         }
                     }
-                    OutlinedTextField(value = colorHex, onValueChange = { colorHex = it }, label = { Text("Color Hex") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    com.bedrockcraft.launcher.ui.components.VisualColorPicker("Button Color", colorHex, { colorHex = it })
                 }
             },
             confirmButton = {

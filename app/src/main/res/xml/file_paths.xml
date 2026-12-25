@@ -4,4 +4,5 @@
     <files-path name="addon_icons" path="addon_icons/" />
     <files-path name="screenshots" path="screenshots/" />
     <external-media-path name="mc_media" path="minecraft/" />
+    <cache-path name="updates" path="updates/" />
 </paths>

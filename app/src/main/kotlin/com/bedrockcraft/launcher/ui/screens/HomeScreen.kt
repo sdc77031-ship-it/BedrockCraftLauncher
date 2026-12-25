@@ -101,7 +101,11 @@ fun HomeScreen(
     onNavigateForge: () -> Unit = {},
     onNavigatePlugins: () -> Unit = {},
     onNavigateAppearance: () -> Unit = {},
-    onNavigateHudEditor: () -> Unit = {}
+    onNavigateHudEditor: () -> Unit = {},
+    onNavigateQuickLaunch: () -> Unit = {},
+    onNavigateXboxAccounts: () -> Unit = {},
+    onNavigateVirtualKeys: () -> Unit = {},
+    onNavigateDiagnostics: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val profile by vm.userProfile.collectAsStateWithLifecycle()
@@ -339,6 +343,10 @@ fun HomeScreen(
                     ClientButton(stringResource(R.string.worlds_title), onNavigateWorlds, icon = Icons.Rounded.Public, style = ClientButtonStyle.GHOST, heightDp = 28)
                     ClientButton(stringResource(R.string.screenshots_title), onNavigateScreenshots, icon = Icons.Rounded.PhotoLibrary, style = ClientButtonStyle.GHOST, heightDp = 28)
                     ClientButton(stringResource(R.string.history_title), onNavigateHistory, icon = Icons.Rounded.History, style = ClientButtonStyle.GHOST, heightDp = 28)
+                    ClientButton("Quick Launch", onNavigateQuickLaunch, icon = Icons.Rounded.PlayArrow, style = ClientButtonStyle.GHOST, heightDp = 28)
+                    ClientButton("Xbox", onNavigateXboxAccounts, icon = Icons.Rounded.Notifications, style = ClientButtonStyle.GHOST, heightDp = 28)
+                    ClientButton("Virtual Keys", onNavigateVirtualKeys, icon = Icons.Rounded.DashboardCustomize, style = ClientButtonStyle.GHOST, heightDp = 28)
+                    ClientButton("Diagnostics", onNavigateDiagnostics, icon = Icons.Rounded.Speed, style = ClientButtonStyle.GHOST, heightDp = 28)
                     ClientButton("Appearance", onNavigateAppearance, icon = Icons.Rounded.Wallpaper, style = ClientButtonStyle.GHOST, heightDp = 28)
                     ClientButton("HUD", onNavigateHudEditor, icon = Icons.Rounded.DashboardCustomize, style = ClientButtonStyle.GHOST, heightDp = 28)
                 }

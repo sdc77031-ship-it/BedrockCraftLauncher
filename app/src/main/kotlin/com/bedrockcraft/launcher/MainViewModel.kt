@@ -1318,4 +1318,278 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
+
+    // ---- v3.3.0 Stage 1: World Tools (level.dat NBT, flat worlds, .mcworld) & .mcmodpack ----
+
+    fun readWorldMetadata(worldFolder: java.io.File, onResult: (com.bedrockcraft.launcher.core.model.WorldMetadata) -> Unit) {
+        viewModelScope.launch {
+            container.versionsRepository.worldTools.readMetadata(worldFolder)
+                .onSuccess { onResult(it) }
+                .onFailure { emitMessage("Failed reading level.dat: ${it.localizedMessage}") }
+        }
+    }
+
+    fun saveWorldMetadata(worldFolder: java.io.File, meta: com.bedrockcraft.launcher.core.model.WorldMetadata, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            container.versionsRepository.worldTools.saveMetadata(worldFolder, meta)
+                .onSuccess {
+                    emitMessage("Saved level.dat (${meta.levelName})")
+                    onDone()
+                }
+                .onFailure { emitMessage("Save failed: ${it.localizedMessage}") }
+        }
+    }
+
+    fun createFlatWorld(
+        instanceId: String,
+        worldName: String,
+        gameType: Int,
+        difficulty: Int,
+        cheatsEnabled: Boolean,
+        customLayersJson: String,
+        spawnY: Int,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            container.versionsRepository.worldTools.createFlatWorld(
+                instanceId, worldName, gameType, difficulty, cheatsEnabled, customLayersJson, spawnY
+            ).onSuccess {
+                emitMessage("Created flat world: ${it.worldName}")
+                onDone()
+            }.onFailure {
+                emitMessage("Failed creating world: ${it.localizedMessage}")
+            }
+        }
+    }
+
+    fun exportWorldAsMcWorld(worldFolder: java.io.File, destUri: Uri) {
+        viewModelScope.launch {
+            container.versionsRepository.worldTools.exportWorldAsMcWorld(worldFolder, destUri)
+                .onSuccess { bytes -> emitMessage("Exported .mcworld (${com.bedrockcraft.launcher.core.common.FormatUtils.formatBytes(bytes)})") }
+                .onFailure { emitMessage("Export failed: ${it.localizedMessage}") }
+        }
+    }
+
+    fun importMcWorld(instanceId: String, srcUri: Uri, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            container.versionsRepository.worldTools.importMcWorld(instanceId, srcUri)
+                .onSuccess {
+                    emitMessage("Imported world: ${it.worldName}")
+                    onDone()
+                }
+                .onFailure { emitMessage("Import failed: ${it.localizedMessage}") }
+        }
+    }
+
+    fun inspectMcModpack(srcUri: Uri, onResult: (com.bedrockcraft.launcher.core.model.McModpackManifest) -> Unit) {
+        viewModelScope.launch {
+            container.versionsRepository.mcModpack.inspectArchive(srcUri)
+                .onSuccess { onResult(it) }
+                .onFailure { emitMessage("Invalid .mcmodpack: ${it.localizedMessage}") }
+        }
+    }
+
+    fun exportMcModpack(
+        instance: GameInstance,
+        packName: String,
+        author: String,
+        description: String,
+        includeWorlds: Boolean,
+        includePacks: Boolean,
+        includeOptions: Boolean,
+        destUri: Uri
+    ) {
+        viewModelScope.launch {
+            container.versionsRepository.mcModpack.exportInstance(
+                instance, packName, author, description, includeWorlds, includePacks, includeOptions, destUri
+            ).onSuccess { m ->
+                emitMessage("Exported ${m.packName}.mcmodpack (${m.worldCount} worlds, ${m.resourcePackCount + m.behaviorPackCount} packs)")
+            }.onFailure {
+                emitMessage("Export failed: ${it.localizedMessage}")
+            }
+        }
+    }
+
+    fun importMcModpack(targetInstanceId: String, srcUri: Uri, overwriteOptions: Boolean) {
+        viewModelScope.launch {
+            container.versionsRepository.mcModpack.importIntoInstance(targetInstanceId, srcUri, overwriteOptions)
+                .onSuccess { res ->
+                    container.versionsRepository.reload()
+                    emitMessage("Imported: ${res.importedWorlds} worlds, ${res.importedResourcePacks} RP, ${res.importedBehaviorPacks} BP")
+                }
+                .onFailure {
+                    emitMessage("Import failed: ${it.localizedMessage}")
+                }
+        }
+    }
+
+    // ---- v3.3.0 Stage 2: Multi-Account Xbox (isolated XAL slots) ----
+
+    private val _xboxAccounts = MutableStateFlow<List<com.bedrockcraft.launcher.core.model.XboxAccountSlot>>(emptyList())
+    val xboxAccounts: StateFlow<List<com.bedrockcraft.launcher.core.model.XboxAccountSlot>> = _xboxAccounts.asStateFlow()
+
+    private val _multiXboxEnabled = MutableStateFlow(false)
+    val multiXboxEnabled: StateFlow<Boolean> = _multiXboxEnabled.asStateFlow()
+
+    fun reloadXboxAccounts() {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            _multiXboxEnabled.value = com.bedrockcraft.launcher.core.common.XboxAccountsManager.isMultiAccountEnabled(app)
+            _xboxAccounts.value = com.bedrockcraft.launcher.core.common.XboxAccountsManager.loadSlots(app)
+        }
+    }
+
+    fun setMultiXboxEnabled(enabled: Boolean) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            com.bedrockcraft.launcher.core.common.XboxAccountsManager.setMultiAccountEnabled(app, enabled)
+            _multiXboxEnabled.value = enabled
+            emitMessage(if (enabled) "Isolated Xbox account switching enabled" else "Using default XAL directory")
+        }
+    }
+
+    fun addXboxSlot(displayName: String, gamertag: String) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            _xboxAccounts.value = com.bedrockcraft.launcher.core.common.XboxAccountsManager.addSlot(app, displayName, gamertag)
+            _multiXboxEnabled.value = com.bedrockcraft.launcher.core.common.XboxAccountsManager.isMultiAccountEnabled(app)
+            emitMessage("Created account slot")
+        }
+    }
+
+    fun setActiveXboxSlot(msUserId: String) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            _xboxAccounts.value = com.bedrockcraft.launcher.core.common.XboxAccountsManager.setActive(app, msUserId)
+            emitMessage("Switched active Xbox account slot")
+        }
+    }
+
+    fun renameXboxSlot(msUserId: String, displayName: String, gamertag: String) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            _xboxAccounts.value = com.bedrockcraft.launcher.core.common.XboxAccountsManager.renameSlot(app, msUserId, displayName, gamertag)
+        }
+    }
+
+    fun clearXboxSlotTokens(msUserId: String) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            _xboxAccounts.value = com.bedrockcraft.launcher.core.common.XboxAccountsManager.clearSlotTokens(app, msUserId)
+            emitMessage("Cleared cached XAL tokens for slot")
+        }
+    }
+
+    fun deleteXboxSlot(msUserId: String) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            _xboxAccounts.value = com.bedrockcraft.launcher.core.common.XboxAccountsManager.deleteSlot(app, msUserId)
+            emitMessage("Deleted account slot")
+        }
+    }
+
+    // ---- v3.3.0 Stage 3: In-Game Virtual Keycaps & Unbuffered Touch ----
+
+    private val _gameControls = MutableStateFlow(com.bedrockcraft.launcher.core.common.GameControlsStore.presetMinimal())
+    val gameControls: StateFlow<com.bedrockcraft.launcher.core.model.GameControlsConfig> = _gameControls.asStateFlow()
+
+    fun reloadGameControls() {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            _gameControls.value = com.bedrockcraft.launcher.core.common.GameControlsStore.load(app)
+        }
+    }
+
+    fun saveGameControls(config: com.bedrockcraft.launcher.core.model.GameControlsConfig) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            _gameControls.value = com.bedrockcraft.launcher.core.common.GameControlsStore.save(app, config)
+        }
+    }
+
+    // ---- v3.3.0 Stage 4: Foreground Service, Process Manager, Diagnostics & Self-Updater ----
+
+    private val _diagnosticsResults = MutableStateFlow<List<com.bedrockcraft.launcher.core.model.DiagnosticCheckItem>>(emptyList())
+    val diagnosticsResults: StateFlow<List<com.bedrockcraft.launcher.core.model.DiagnosticCheckItem>> = _diagnosticsResults.asStateFlow()
+
+    private val _runningProcesses = MutableStateFlow<List<com.bedrockcraft.launcher.core.model.AppProcessInfo>>(emptyList())
+    val runningProcesses: StateFlow<List<com.bedrockcraft.launcher.core.model.AppProcessInfo>> = _runningProcesses.asStateFlow()
+
+    private val _gameKeepAliveFgs = MutableStateFlow(com.bedrockcraft.launcher.feature.versions.GameForegroundService.isEnabled(app))
+    val gameKeepAliveFgs: StateFlow<Boolean> = _gameKeepAliveFgs.asStateFlow()
+
+    private val _apkDownloadState = MutableStateFlow<com.bedrockcraft.launcher.core.model.ApkUpdateDownloadState>(
+        com.bedrockcraft.launcher.core.model.ApkUpdateDownloadState.Idle
+    )
+    val apkDownloadState: StateFlow<com.bedrockcraft.launcher.core.model.ApkUpdateDownloadState> = _apkDownloadState.asStateFlow()
+
+    fun setGameKeepAliveFgs(enabled: Boolean) {
+        com.bedrockcraft.launcher.feature.versions.GameForegroundService.setEnabled(app, enabled)
+        _gameKeepAliveFgs.value = enabled
+        emitMessage(if (enabled) "Game background guard enabled" else "Game background guard disabled")
+    }
+
+    fun refreshProcesses() {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            _runningProcesses.value = com.bedrockcraft.launcher.core.common.SystemToolsHelper.listAppProcesses(app)
+        }
+    }
+
+    fun killProcess(pid: Int) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val ok = com.bedrockcraft.launcher.core.common.SystemToolsHelper.killAppOwnedProcess(app, pid)
+            emitMessage(if (ok) "Ended process PID $pid" else "Could not end process")
+            kotlinx.coroutines.delay(250)
+            _runningProcesses.value = com.bedrockcraft.launcher.core.common.SystemToolsHelper.listAppProcesses(app)
+        }
+    }
+
+    fun runDiagnostics() {
+        viewModelScope.launch {
+            _diagnosticsResults.value = com.bedrockcraft.launcher.core.common.SystemToolsHelper.runDiagnostics(
+                context = app,
+                instanceCount = instances.value.size,
+                githubProxyUrl = githubProxyUrl.value
+            )
+        }
+    }
+
+    fun checkForUpdatesDefault() {
+        viewModelScope.launch {
+            val feed = settings.value.updateFeedUrl.ifBlank {
+                com.bedrockcraft.launcher.core.common.UpdateChecker.DEFAULT_FEED_URL
+            }
+            _updateResult.value = com.bedrockcraft.launcher.core.model.UpdateCheckResult.Checking
+            _updateResult.value = com.bedrockcraft.launcher.core.common.UpdateChecker.check(feed, BuildConfig.VERSION_NAME)
+        }
+    }
+
+    fun downloadLauncherApk(url: String) {
+        viewModelScope.launch {
+            com.bedrockcraft.launcher.core.common.SystemToolsHelper.downloadApk(app, url) { st ->
+                _apkDownloadState.value = st
+            }
+        }
+    }
+
+    fun installDownloadedApk(apkPath: String) {
+        com.bedrockcraft.launcher.core.common.SystemToolsHelper.launchApkInstaller(app, apkPath)
+            .onFailure { emitMessage("Install failed: ${it.localizedMessage}") }
+    }
+
+    // ---- v3.3.0 Stage 5: GitHub Proxy state ----
+    private val _githubProxyUrl = MutableStateFlow(container.forgeCatalogRepository.getGithubProxyUrl())
+    val githubProxyUrl: StateFlow<String> = _githubProxyUrl.asStateFlow()
+
+    fun setGithubProxyUrl(url: String) {
+        container.forgeCatalogRepository.setGithubProxyUrl(url)
+        _githubProxyUrl.value = container.forgeCatalogRepository.getGithubProxyUrl()
+        emitMessage(if (url.isBlank()) "GitHub Proxy disabled (direct)" else "GitHub Proxy updated")
+    }
+
+    fun applyPackOrderToInstance(instanceId: String, orderedPacks: List<AddonItem>) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            container.addonsRepository.applyPackOrderToInstance(
+                gameDataDir = container.versionsRepository.storage.gameDataDir(instanceId),
+                orderedPacks = orderedPacks
+            ).onSuccess { (rpCount, bpCount) ->
+                emitMessage("Applied pack order ($rpCount RP, $bpCount BP) to instance")
+            }.onFailure {
+                emitMessage("Failed applying pack order: ${it.localizedMessage}")
+            }
+        }
+    }
 }
+
+

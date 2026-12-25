@@ -212,6 +212,49 @@ class AddonsRepository(
         addonDao.delete(item.toEntity())
     }
 
+    /**
+     * Writes Bedrock-native `global_resource_packs.json` and `global_behavior_packs.json`
+     * into the specified isolated instance's `games/com.mojang/minecraftpe/` directory
+     * matching the exact `[ { "pack_id": "...", "version": [M, m, p] } ]` schema.
+     */
+    suspend fun applyPackOrderToInstance(
+        gameDataDir: File,
+        orderedPacks: List<AddonItem>
+    ): Result<Pair<Int, Int>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val mcpeDir = File(gameDataDir, "minecraftpe").apply { mkdirs() }
+            val enabled = orderedPacks.filter { it.isEnabled && it.uuid.isNotBlank() }
+                .sortedBy { it.loadOrder }
+
+            val rpArr = com.google.gson.JsonArray()
+            val bpArr = com.google.gson.JsonArray()
+            for (pack in enabled) {
+                val obj = com.google.gson.JsonObject().apply {
+                    addProperty("pack_id", pack.uuid)
+                    val verArr = com.google.gson.JsonArray()
+                    val parts = pack.version.split('.').map { it.filter(Char::isDigit).toIntOrNull() ?: 0 }
+                    verArr.add(parts.getOrElse(0) { 1 })
+                    verArr.add(parts.getOrElse(1) { 0 })
+                    verArr.add(parts.getOrElse(2) { 0 })
+                    add("version", verArr)
+                }
+                when (pack.type) {
+                    AddonType.RESOURCE_PACK, AddonType.SKIN_PACK -> rpArr.add(obj)
+                    AddonType.BEHAVIOR_PACK -> bpArr.add(obj)
+                    AddonType.ADDON -> {
+                        rpArr.add(obj)
+                        bpArr.add(obj)
+                    }
+                    else -> Unit
+                }
+            }
+            val gson = com.google.gson.GsonBuilder().setPrettyPrinting().create()
+            File(mcpeDir, "global_resource_packs.json").writeText(gson.toJson(rpArr))
+            File(mcpeDir, "global_behavior_packs.json").writeText(gson.toJson(bpArr))
+            rpArr.size() to bpArr.size()
+        }
+    }
+
     fun openInMinecraft(item: AddonItem, minecraftPackage: String? = null): Result<String> = runCatching {
         val file = File(item.storedPath)
         require(file.exists()) { "Stored addon file is missing" }

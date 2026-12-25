@@ -122,11 +122,20 @@ data class WorldBackupEntry(
 
 data class InstanceOptions(
     val renderDistanceChunks: Int = 12,
-    val maxFramerate: Int = 60,
+    val maxFramerate: Int = 60,        // 0 = Unlimited (FPS Unlocker via options.txt)
     val fov: Float = 60f,
+    val gamma: Float = 0.5f,           // 0.0..1.0 (or up to 5.0 fullbright boost in options.txt)
+    val guiScale: Int = -1,            // -1 = Auto, -2..2
     val mainVolume: Float = 1.0f,
     val musicVolume: Float = 0.5f,
-    val vsyncEnabled: Boolean = true
+    val vsyncEnabled: Boolean = true,
+    val fancyGraphics: Boolean = true,
+    val viewBobbing: Boolean = true,
+    val smoothLighting: Boolean = true,
+    val multithreadedRendering: Boolean = true,
+    val showCoordinates: Boolean = false,
+    val sensitivity: Float = 0.5f,
+    val invertMouse: Boolean = false
 )
 
 data class PlayStoreLicenseStatus(

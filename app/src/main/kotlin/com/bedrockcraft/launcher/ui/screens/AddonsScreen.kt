@@ -287,9 +287,26 @@ fun AddonsScreen(
                 shape = RoundedCornerShape(4.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f))
             ) {
-                Row(modifier = Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Icon(Icons.Rounded.Info, contentDescription = null, tint = BedrockColors.TealGlow, modifier = Modifier.size(16.dp))
-                    Text(stringResource(R.string.scoped_storage_note), style = MaterialTheme.typography.labelSmall)
+                    Text(
+                        stringResource(R.string.scoped_storage_note),
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.weight(1f)
+                    )
+                    val targetInst = instances.firstOrNull { it.isPrimary } ?: instances.firstOrNull()
+                    if (targetInst != null && addons.any { it.isEnabled }) {
+                        com.bedrockcraft.launcher.ui.components.ClientButton(
+                            text = "Apply Order",
+                            style = com.bedrockcraft.launcher.ui.components.ClientButtonStyle.PRIMARY,
+                            onClick = { vm.applyPackOrderToInstance(targetInst.id, addons) },
+                            heightDp = 26
+                        )
+                    }
                 }
             }
 

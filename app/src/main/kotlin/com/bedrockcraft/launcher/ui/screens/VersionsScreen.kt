@@ -113,9 +113,21 @@ fun VersionsScreen(
     var pendingConfigInstance by remember { mutableStateOf<GameInstance?>(null) }
     var pendingRenameInstance by remember { mutableStateOf<GameInstance?>(null) }
     var pendingDeleteInstance by remember { mutableStateOf<GameInstance?>(null) }
+    var pendingExportModpackInstance by remember { mutableStateOf<GameInstance?>(null) }
+    var pendingImportModpackUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingImportModpackManifest by remember { mutableStateOf<com.bedrockcraft.launcher.core.model.McModpackManifest?>(null) }
 
     val apkPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) vm.importApkInstance(uri)
+    }
+
+    val modpackPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            vm.inspectMcModpack(uri) { manifest ->
+                pendingImportModpackUri = uri
+                pendingImportModpackManifest = manifest
+            }
+        }
     }
 
     LaunchedEffect(Unit) { vm.reloadInstances() }
@@ -148,6 +160,14 @@ fun VersionsScreen(
                 style = ClientButtonStyle.SECONDARY,
                 enabled = license.isInstalled && importProgress == null,
                 onClick = { vm.importInstalledAsInstance() },
+                heightDp = 30
+            )
+            ClientButton(
+                text = ".mcmodpack",
+                icon = Icons.Rounded.FileDownload,
+                style = ClientButtonStyle.SECONDARY,
+                enabled = instances.isNotEmpty(),
+                onClick = { modpackPicker.launch(arrayOf("*/*")) },
                 heightDp = 30
             )
             Spacer(Modifier.weight(1f))
@@ -215,6 +235,7 @@ fun VersionsScreen(
                         onRename = { pendingRenameInstance = inst },
                         onBackups = { pendingBackupInstance = inst },
                         onConfigure = { pendingConfigInstance = inst },
+                        onExportModpack = { pendingExportModpackInstance = inst },
                         onDelete = { pendingDeleteInstance = inst }
                     )
                     HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
@@ -277,6 +298,107 @@ fun VersionsScreen(
             dismissButton = { TextButton(onClick = { pendingDeleteInstance = null }) { Text(stringResource(R.string.cancel)) } }
         )
     }
+
+    // Export .mcmodpack Dialog
+    pendingExportModpackInstance?.let { inst ->
+        var packName by remember(inst.id) { mutableStateOf(inst.displayName) }
+        var author by remember(inst.id) { mutableStateOf("") }
+        var desc by remember(inst.id) { mutableStateOf("") }
+        var incWorlds by remember { mutableStateOf(true) }
+        var incPacks by remember { mutableStateOf(true) }
+        var incOptions by remember { mutableStateOf(true) }
+
+        val exportLauncher = rememberLauncherForActivityResult(
+            ActivityResultContracts.CreateDocument("application/octet-stream")
+        ) { uri: Uri? ->
+            if (uri != null) {
+                vm.exportMcModpack(inst, packName, author, desc, incWorlds, incPacks, incOptions, uri)
+            }
+            pendingExportModpackInstance = null
+        }
+
+        AlertDialog(
+            onDismissRequest = { pendingExportModpackInstance = null },
+            title = { Text("Export .mcmodpack", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Packages isolated data for ${inst.displayName} (v${inst.versionName}). Never includes APK binaries or auth tokens.", fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(value = packName, onValueChange = { packName = it }, label = { Text("Modpack name", fontSize = 11.sp) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = author, onValueChange = { author = it }, label = { Text("Author (optional)", fontSize = 11.sp) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = desc, onValueChange = { desc = it }, label = { Text("Description", fontSize = 11.sp) }, maxLines = 2, modifier = Modifier.fillMaxWidth())
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Include worlds", fontSize = 11.5.sp); Switch(checked = incWorlds, onCheckedChange = { incWorlds = it })
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Include resource & behavior packs", fontSize = 11.5.sp); Switch(checked = incPacks, onCheckedChange = { incPacks = it })
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Include options.txt", fontSize = 11.5.sp); Switch(checked = incOptions, onCheckedChange = { incOptions = it })
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val safe = packName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "modpack" }
+                    exportLauncher.launch("$safe.mcmodpack")
+                }) { Text("Choose file") }
+            },
+            dismissButton = { TextButton(onClick = { pendingExportModpackInstance = null }) { Text(stringResource(R.string.cancel)) } }
+        )
+    }
+
+    // Import .mcmodpack Dialog
+    val impUri = pendingImportModpackUri
+    val impManifest = pendingImportModpackManifest
+    if (impUri != null && impManifest != null && instances.isNotEmpty()) {
+        val defaultTarget = instances.firstOrNull { it.isPrimary } ?: instances.first()
+        var targetId by remember(impUri) {
+            mutableStateOf(
+                instances.firstOrNull { it.versionName == impManifest.targetMinecraftVersion }?.id ?: defaultTarget.id
+            )
+        }
+        var overwriteOpts by remember { mutableStateOf(true) }
+
+        AlertDialog(
+            onDismissRequest = { pendingImportModpackUri = null; pendingImportModpackManifest = null },
+            title = { Text("Import .mcmodpack", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("${impManifest.packName} (${impManifest.targetMinecraftVersion.ifBlank { "any MC" }})", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text("${impManifest.worldCount} worlds • ${impManifest.resourcePackCount} RP • ${impManifest.behaviorPackCount} BP • options.txt: ${if (impManifest.includesOptions) "yes" else "no"}", fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Target instance:", fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    instances.forEach { inst ->
+                        val active = targetId == inst.id
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent)
+                                .clickable { targetId = inst.id }
+                                .padding(horizontal = 8.dp, vertical = 5.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("${inst.displayName} (v${inst.versionName})", fontSize = 11.5.sp)
+                            if (active) Text("SELECTED", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Overwrite options.txt", fontSize = 11.5.sp); Switch(checked = overwriteOpts, onCheckedChange = { overwriteOpts = it })
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    vm.importMcModpack(targetId, impUri, overwriteOpts)
+                    pendingImportModpackUri = null
+                    pendingImportModpackManifest = null
+                }) { Text("Import") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingImportModpackUri = null; pendingImportModpackManifest = null }) { Text(stringResource(R.string.cancel)) }
+            }
+        )
+    }
 }
 
 @Composable
@@ -287,6 +409,7 @@ private fun InstanceRow(
     onRename: () -> Unit,
     onBackups: () -> Unit,
     onConfigure: () -> Unit,
+    onExportModpack: () -> Unit,
     onDelete: () -> Unit
 ) {
     var menuOpen by remember { mutableStateOf(false) }
@@ -372,7 +495,7 @@ private fun InstanceRow(
                     onClick = { menuOpen = false; onSetPrimary() }
                 )
                 androidx.compose.material3.DropdownMenuItem(
-                    text = { Text("Configure (Loader / Renderer)", fontSize = 12.sp) },
+                    text = { Text("Configure (Loader / Renderer / options.txt)", fontSize = 12.sp) },
                     onClick = { menuOpen = false; onConfigure() }
                 )
                 androidx.compose.material3.DropdownMenuItem(
@@ -382,6 +505,10 @@ private fun InstanceRow(
                 androidx.compose.material3.DropdownMenuItem(
                     text = { Text("World backups", fontSize = 12.sp) },
                     onClick = { menuOpen = false; onBackups() }
+                )
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text("Export .mcmodpack", fontSize = 12.sp) },
+                    onClick = { menuOpen = false; onExportModpack() }
                 )
                 HorizontalDivider()
                 androidx.compose.material3.DropdownMenuItem(
@@ -720,13 +847,63 @@ private fun InstanceSettingsDialog(
                 item {
                     Text("Isolated options.txt", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary)
                     Text("Render Distance: ${options.renderDistanceChunks} chunks", style = MaterialTheme.typography.labelSmall)
-                    Slider(value = options.renderDistanceChunks.toFloat(), onValueChange = { options = options.copy(renderDistanceChunks = it.toInt()) }, valueRange = 4f..28f)
-                    Text("Max FPS: ${options.maxFramerate}", style = MaterialTheme.typography.labelSmall)
-                    Slider(value = options.maxFramerate.toFloat(), onValueChange = { options = options.copy(maxFramerate = it.toInt()) }, valueRange = 30f..144f)
+                    Slider(value = options.renderDistanceChunks.toFloat(), onValueChange = { options = options.copy(renderDistanceChunks = it.toInt()) }, valueRange = 4f..32f)
+
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Unlimited FPS (0 = unlocked)", style = MaterialTheme.typography.bodySmall)
+                        Switch(
+                            checked = options.maxFramerate <= 0,
+                            onCheckedChange = { unlocked -> options = options.copy(maxFramerate = if (unlocked) 0 else 120) }
+                        )
+                    }
+                    if (options.maxFramerate > 0) {
+                        Text("Max FPS: ${options.maxFramerate}", style = MaterialTheme.typography.labelSmall)
+                        Slider(value = options.maxFramerate.toFloat(), onValueChange = { options = options.copy(maxFramerate = it.toInt()) }, valueRange = 30f..240f)
+                    }
+
+                    Text("Gamma / Brightness: ${"%.2f".format(options.gamma)}${if (options.gamma > 1.0f) " (Fullbright boost)" else ""}", style = MaterialTheme.typography.labelSmall)
+                    Slider(value = options.gamma, onValueChange = { options = options.copy(gamma = it) }, valueRange = 0f..5f)
+
                     Text("FOV: ${options.fov.toInt()}", style = MaterialTheme.typography.labelSmall)
                     Slider(value = options.fov, onValueChange = { options = options.copy(fov = it) }, valueRange = 30f..110f)
+
+                    Text("GUI Scale: ${if (options.guiScale == -1) "Auto" else options.guiScale.toString()}", style = MaterialTheme.typography.labelSmall)
+                    Slider(value = options.guiScale.toFloat(), onValueChange = { options = options.copy(guiScale = it.toInt()) }, valueRange = -2f..2f, steps = 3)
+
+                    Text("Sensitivity: ${(options.sensitivity * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
+                    Slider(value = options.sensitivity, onValueChange = { options = options.copy(sensitivity = it) }, valueRange = 0.05f..1f)
+
                     Text("Main Audio: ${(options.mainVolume * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
                     Slider(value = options.mainVolume, onValueChange = { options = options.copy(mainVolume = it) }, valueRange = 0f..1f)
+
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("VSync", style = MaterialTheme.typography.bodySmall)
+                        Switch(checked = options.vsyncEnabled, onCheckedChange = { options = options.copy(vsyncEnabled = it) })
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Fancy Graphics", style = MaterialTheme.typography.bodySmall)
+                        Switch(checked = options.fancyGraphics, onCheckedChange = { options = options.copy(fancyGraphics = it) })
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Smooth Lighting", style = MaterialTheme.typography.bodySmall)
+                        Switch(checked = options.smoothLighting, onCheckedChange = { options = options.copy(smoothLighting = it) })
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("View Bobbing", style = MaterialTheme.typography.bodySmall)
+                        Switch(checked = options.viewBobbing, onCheckedChange = { options = options.copy(viewBobbing = it) })
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Multithreaded Rendering", style = MaterialTheme.typography.bodySmall)
+                        Switch(checked = options.multithreadedRendering, onCheckedChange = { options = options.copy(multithreadedRendering = it) })
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Show Coordinates", style = MaterialTheme.typography.bodySmall)
+                        Switch(checked = options.showCoordinates, onCheckedChange = { options = options.copy(showCoordinates = it) })
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Invert Look", style = MaterialTheme.typography.bodySmall)
+                        Switch(checked = options.invertMouse, onCheckedChange = { options = options.copy(invertMouse = it) })
+                    }
                 }
                 item {
                     Text("Isolated Path:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)

@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
@@ -50,18 +52,26 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Direct import for addons, worlds, and any Minecraft APK/bundle -->
+            <!-- Direct import for addons, worlds, modpacks, and any Minecraft APK/bundle -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="content" android:mimeType="*/*" android:pathPattern=".*\\.mcaddon" />
                 <data android:scheme="content" android:mimeType="*/*" android:pathPattern=".*\\.mcpack" />
                 <data android:scheme="content" android:mimeType="*/*" android:pathPattern=".*\\.mcworld" />
+                <data android:scheme="content" android:mimeType="*/*" android:pathPattern=".*\\.mcmodpack" />
                 <data android:scheme="content" android:mimeType="*/*" android:pathPattern=".*\\.apk" />
                 <data android:scheme="content" android:mimeType="*/*" android:pathPattern=".*\\.apks" />
                 <data android:scheme="content" android:mimeType="*/*" android:pathPattern=".*\\.apkm" />
                 <data android:scheme="content" android:mimeType="*/*" android:pathPattern=".*\\.xapk" />
                 <data android:scheme="content" android:mimeType="application/vnd.android.package-archive" />
+            </intent-filter>
+            <!-- Quick Launch minecraft:// deep-link receiver -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="minecraft" />
             </intent-filter>
         </activity>
 
@@ -94,6 +104,17 @@
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="microphone" />
+
+        <service
+            android:name="com.bedrockcraft.launcher.feature.versions.GameForegroundService"
+            android:enabled="true"
+            android:exported="false"
+            android:process=":minecraft"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="keeps_user_initiated_game_session_alive" />
+        </service>
 
         <service
             android:name="com.bedrockcraft.launcher.overlay.InGameOverlayService"
