@@ -88,15 +88,21 @@ import com.bedrockcraft.launcher.ui.screens.VersionsScreen
 import com.bedrockcraft.launcher.ui.screens.VoiceAndSocialScreen
 import com.bedrockcraft.launcher.ui.screens.WorldsManagerScreen
 import com.bedrockcraft.launcher.ui.theme.BedrockCraftTheme
+import com.bedrockcraft.launcher.ui.theme.liquidGlass
+import com.bedrockcraft.launcher.ui.theme.liquidGlassPill
+import com.bedrockcraft.launcher.core.model.AppThemeMode
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.ui.unit.sp
 
 sealed class NavTab(val route: String, val labelRes: Int, val icon: ImageVector) {
     data object Home : NavTab("home", R.string.nav_home, Icons.Rounded.Home)
-    data object Versions : NavTab("versions", R.string.nav_versions, Icons.Rounded.Memory)
+    data object Versions : NavTab("versions", R.string.nav_versions_short, Icons.Rounded.Memory)
     data object Forge : NavTab("forge", R.string.nav_forge, Icons.Rounded.AutoAwesome)
     data object Addons : NavTab("addons", R.string.nav_addons, Icons.Rounded.Extension)
     data object Plugins : NavTab("plugins", R.string.nav_plugins, Icons.Rounded.Widgets)
-    data object Voice : NavTab("voice", R.string.nav_voice, Icons.Rounded.Mic)
-    data object Settings : NavTab("settings", R.string.nav_settings, Icons.Rounded.Settings)
+    data object Voice : NavTab("voice", R.string.nav_voice_short, Icons.Rounded.Mic)
+    data object Settings : NavTab("settings", R.string.nav_settings_short, Icons.Rounded.Settings)
 }
 
 class MainActivity : AppCompatActivity() {
@@ -174,6 +180,13 @@ class MainActivity : AppCompatActivity() {
             }
 
             BedrockCraftTheme(themeMode = settings.themeMode, customTheme = activeCustomTheme) {
+                val isDarkUi = activeCustomTheme?.isDark ?: when (settings.themeMode) {
+                    AppThemeMode.DARK -> true
+                    AppThemeMode.LIGHT -> false
+                    AppThemeMode.SYSTEM -> isSystemInDarkTheme()
+                }
+                val glassCapsuleShape = remember { RoundedCornerShape(24.dp) }
+                val glassPillShape = remember { RoundedCornerShape(16.dp) }
                 val crashLog by viewModel.lastLaunchError.collectAsStateWithLifecycle()
                 Scaffold(
                     modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
@@ -181,49 +194,75 @@ class MainActivity : AppCompatActivity() {
                     snackbarHost = { SnackbarHost(snackbarHostState) },
                     bottomBar = {
                         if (!isLandscapeOrWide) {
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                color = MaterialTheme.colorScheme.surface
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(androidx.compose.ui.graphics.Color.Transparent)
+                                    .navigationBarsPadding()
+                                    .padding(start = 8.dp, end = 8.dp, bottom = 8.dp, top = 4.dp),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Column(modifier = Modifier.navigationBarsPadding()) {
-                                    HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .horizontalScroll(rememberScrollState())
-                                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        tabs.forEach { tab ->
-                                            val selected = currentRoute == tab.route
-                                            Column(
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(12.dp))
-                                                    .background(
-                                                        if (selected) MaterialTheme.colorScheme.primaryContainer
-                                                        else androidx.compose.ui.graphics.Color.Transparent
-                                                    )
-                                                    .clickable { navigateToTab(tab) }
-                                                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                                                horizontalAlignment = Alignment.CenterHorizontally
-                                            ) {
-                                                Icon(
-                                                    tab.icon,
-                                                    contentDescription = stringResource(tab.labelRes),
-                                                    tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    modifier = Modifier.size(20.dp)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .liquidGlass(
+                                            shape = glassCapsuleShape,
+                                            isDark = isDarkUi,
+                                            accent = MaterialTheme.colorScheme.primary,
+                                            surfaceTint = MaterialTheme.colorScheme.surface,
+                                            elevation = 16.dp,
+                                            alphaBase = if (isDarkUi) 0.78f else 0.86f
+                                        )
+                                        .padding(horizontal = 4.dp, vertical = 5.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    tabs.forEach { tab ->
+                                        val selected = currentRoute == tab.route
+                                        val interactionSource = remember(tab.route) { MutableInteractionSource() }
+                                        val tint = if (selected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .then(
+                                                    if (selected) {
+                                                        Modifier.liquidGlassPill(
+                                                            shape = glassPillShape,
+                                                            isDark = isDarkUi,
+                                                            accent = MaterialTheme.colorScheme.primary
+                                                        )
+                                                    } else Modifier
                                                 )
-                                                Spacer(Modifier.height(2.dp))
-                                                Text(
-                                                    text = stringResource(tab.labelRes),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
+                                                .clickable(
+                                                    interactionSource = interactionSource,
+                                                    indication = null
+                                                ) { navigateToTab(tab) }
+                                                .padding(vertical = 6.dp, horizontal = 1.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Center
+                                        ) {
+                                            Icon(
+                                                tab.icon,
+                                                contentDescription = stringResource(tab.labelRes),
+                                                tint = tint,
+                                                modifier = Modifier.size(19.dp)
+                                            )
+                                            Spacer(Modifier.height(2.dp))
+                                            Text(
+                                                text = stringResource(tab.labelRes),
+                                                fontSize = 9.sp,
+                                                lineHeight = 11.sp,
+                                                letterSpacing = (-0.25).sp,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                color = tint
+                                            )
                                         }
                                     }
                                 }
@@ -233,23 +272,44 @@ class MainActivity : AppCompatActivity() {
                 ) { padding ->
                     Row(modifier = Modifier.padding(padding).fillMaxSize()) {
                         if (isLandscapeOrWide) {
-                            NavigationRail(
-                                containerColor = MaterialTheme.colorScheme.surface,
-                                modifier = Modifier.fillMaxHeight()
-                            ) {
-                                tabs.forEach { tab ->
-                                    val selected = currentRoute == tab.route
-                                    NavigationRailItem(
-                                        selected = selected,
-                                        onClick = { navigateToTab(tab) },
-                                        icon = { Icon(tab.icon, contentDescription = stringResource(tab.labelRes), modifier = Modifier.size(20.dp)) },
-                                        label = { Text(stringResource(tab.labelRes), maxLines = 1, style = MaterialTheme.typography.labelSmall) },
-                                        colors = NavigationRailItemDefaults.colors(
-                                            selectedIconColor = MaterialTheme.colorScheme.primary,
-                                            selectedTextColor = MaterialTheme.colorScheme.primary,
-                                            indicatorColor = MaterialTheme.colorScheme.primaryContainer
-                                        )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .padding(start = 8.dp, top = 8.dp, bottom = 8.dp, end = 4.dp)
+                                    .liquidGlass(
+                                        shape = glassCapsuleShape,
+                                        isDark = isDarkUi,
+                                        accent = MaterialTheme.colorScheme.primary,
+                                        surfaceTint = MaterialTheme.colorScheme.surface,
+                                        elevation = 12.dp,
+                                        alphaBase = if (isDarkUi) 0.78f else 0.86f
                                     )
+                            ) {
+                                NavigationRail(
+                                    containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                                    modifier = Modifier.fillMaxHeight()
+                                ) {
+                                    tabs.forEach { tab ->
+                                        val selected = currentRoute == tab.route
+                                        NavigationRailItem(
+                                            selected = selected,
+                                            onClick = { navigateToTab(tab) },
+                                            icon = { Icon(tab.icon, contentDescription = stringResource(tab.labelRes), modifier = Modifier.size(19.dp)) },
+                                            label = {
+                                                Text(
+                                                    stringResource(tab.labelRes),
+                                                    maxLines = 1,
+                                                    fontSize = 9.5.sp,
+                                                    softWrap = false
+                                                )
+                                            },
+                                            colors = NavigationRailItemDefaults.colors(
+                                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                                indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = if (isDarkUi) 0.24f else 0.16f)
+                                            )
+                                        )
+                                    }
                                 }
                             }
                         }

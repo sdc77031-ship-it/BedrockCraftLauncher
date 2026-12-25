@@ -85,6 +85,7 @@ import com.bedrockcraft.launcher.core.model.CompatibilityLevel
 import com.bedrockcraft.launcher.core.model.ServerPingStatus
 import com.bedrockcraft.launcher.core.model.VoiceConnectionState
 import com.bedrockcraft.launcher.ui.theme.BedrockColors
+import com.bedrockcraft.launcher.ui.theme.liquidGlass
 import java.io.File
 
 @Composable
@@ -549,15 +550,27 @@ fun HomeScreen(
 
         // Quick In-Game Menu / Forge / Plugins shortcut bar
         item {
+            val isDarkGlass = when (settings.themeMode) {
+                com.bedrockcraft.launcher.core.model.AppThemeMode.DARK -> true
+                com.bedrockcraft.launcher.core.model.AppThemeMode.LIGHT -> false
+                com.bedrockcraft.launcher.core.model.AppThemeMode.SYSTEM -> androidx.compose.foundation.isSystemInDarkTheme()
+            }
+            val pillShape = remember { RoundedCornerShape(14.dp) }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Surface(
-                    modifier = Modifier.weight(1f).clickable { onNavigateControls() },
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline)
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .liquidGlass(
+                            shape = pillShape,
+                            isDark = isDarkGlass,
+                            accent = MaterialTheme.colorScheme.primary,
+                            surfaceTint = MaterialTheme.colorScheme.surface,
+                            elevation = 6.dp
+                        )
+                        .clickable { onNavigateControls() }
                 ) {
                     Text(
                         "In-Game Menu & CPS",
@@ -565,14 +578,20 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.primary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp)
                     )
                 }
-                Surface(
-                    modifier = Modifier.weight(0.75f).clickable { onNavigateForge() },
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline)
+                Box(
+                    modifier = Modifier
+                        .weight(0.75f)
+                        .liquidGlass(
+                            shape = pillShape,
+                            isDark = isDarkGlass,
+                            accent = MaterialTheme.colorScheme.secondary,
+                            surfaceTint = MaterialTheme.colorScheme.surface,
+                            elevation = 6.dp
+                        )
+                        .clickable { onNavigateForge() }
                 ) {
                     Text(
                         "Forge Catalog",
@@ -580,7 +599,7 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.secondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp)
                     )
                 }
             }

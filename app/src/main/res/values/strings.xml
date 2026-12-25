@@ -4,10 +4,13 @@
     <!-- Bottom Navigation -->
     <string name="nav_home">Home</string>
     <string name="nav_versions">Versions</string>
+    <string name="nav_versions_short">Versions</string>
     <string name="nav_servers">Servers</string>
     <string name="nav_addons">Addons</string>
     <string name="nav_voice">Voice Chat</string>
+    <string name="nav_voice_short">Voice</string>
     <string name="nav_settings">Settings</string>
+    <string name="nav_settings_short">Settings</string>
 
     <!-- Versions / Instances -->
     <string name="versions_title">Versions</string>
