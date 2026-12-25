@@ -160,8 +160,8 @@ fun AddonsScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         stringResource(R.string.addons_title),
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.ExtraBold
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
                     )
                     Text(
                         "${addons.size} • $enabledCount ON • ${FormatUtils.formatBytes(totalBytes)}" +
@@ -192,7 +192,7 @@ fun AddonsScreen(
                     }
                     Button(
                         onClick = { picker.launch(arrayOf("*/*")) },
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(4.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = Color(0xFF041C0E)
@@ -215,7 +215,7 @@ fun AddonsScreen(
 
         if (tabIndex == 1) {
             LazyColumn(
-                contentPadding = PaddingValues(16.dp),
+                contentPadding = PaddingValues(10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 item {
@@ -225,9 +225,9 @@ fun AddonsScreen(
                 }
                 items(forgeItems, key = { "avail_${it.id}" }) { item ->
                     Card(
-                        shape = MaterialTheme.shapes.large,
+                        shape = RoundedCornerShape(4.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -265,7 +265,7 @@ fun AddonsScreen(
                 placeholder = { Text(stringResource(R.string.search_hint)) },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 singleLine = true,
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(4.dp),
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -284,7 +284,7 @@ fun AddonsScreen(
 
             Card(
                 modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(4.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f))
             ) {
                 Row(modifier = Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -341,7 +341,7 @@ fun AddonsScreen(
                         AsyncImage(
                             model = File(item.iconPath!!),
                             contentDescription = item.name,
-                            modifier = Modifier.size(72.dp).clip(RoundedCornerShape(12.dp)),
+                            modifier = Modifier.size(72.dp).clip(RoundedCornerShape(4.dp)),
                             contentScale = ContentScale.Crop
                         )
                     }
@@ -399,14 +399,14 @@ private fun AddonCard(
 
     Card(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onInspect),
-        shape = MaterialTheme.shapes.large,
+        shape = RoundedCornerShape(4.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(
-                    modifier = Modifier.size(50.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+                    modifier = Modifier.size(50.dp).clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
                     contentAlignment = Alignment.Center
                 ) {
                     if (!item.iconPath.isNullOrBlank() && File(item.iconPath!!).exists()) {
@@ -486,13 +486,13 @@ private fun AddonCard(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (item.hasUpdate) {
-                        Button(onClick = onUpdate, shape = RoundedCornerShape(10.dp), colors = ButtonDefaults.buttonColors(containerColor = BedrockColors.Warning)) {
+                        Button(onClick = onUpdate, shape = RoundedCornerShape(4.dp), colors = ButtonDefaults.buttonColors(containerColor = BedrockColors.Warning)) {
                             Icon(Icons.Rounded.Update, contentDescription = null, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("Update")
                         }
                     }
-                    OutlinedButton(onClick = onOpen, shape = RoundedCornerShape(10.dp)) {
+                    OutlinedButton(onClick = onOpen, shape = RoundedCornerShape(4.dp)) {
                         Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Open")

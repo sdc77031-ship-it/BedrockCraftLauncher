@@ -143,7 +143,7 @@ fun VoiceAndSocialScreen(vm: MainViewModel) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column {
-                Text(stringResource(R.string.voice_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold)
+                Text(stringResource(R.string.voice_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text(
                     text = if (serverOnline) "● ${settings.voiceServerUrl}" else "○ ${settings.voiceServerUrl}",
                     style = MaterialTheme.typography.labelSmall,
@@ -161,7 +161,7 @@ fun VoiceAndSocialScreen(vm: MainViewModel) {
             Card(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                 colors = CardDefaults.cardColors(containerColor = BedrockColors.Warning.copy(alpha = 0.14f)),
-                border = BorderStroke(1.dp, BedrockColors.Warning.copy(alpha = 0.5f))
+                border = BorderStroke(0.75.dp, BedrockColors.Warning.copy(alpha = 0.5f))
             ) {
                 Text(
                     stringResource(R.string.server_offline_banner),
@@ -348,18 +348,18 @@ private fun RoomsTab(
     onJoinByCode: () -> Unit
 ) {
     LazyColumn(
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxSize()
     ) {
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                Button(onClick = onCreate, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) {
+                Button(onClick = onCreate, modifier = Modifier.weight(1f), shape = RoundedCornerShape(4.dp)) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.create_room))
                 }
-                OutlinedButton(onClick = onJoinByCode, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) {
+                OutlinedButton(onClick = onJoinByCode, modifier = Modifier.weight(1f), shape = RoundedCornerShape(4.dp)) {
                     Text(stringResource(R.string.join_by_code))
                 }
             }
@@ -368,7 +368,7 @@ private fun RoomsTab(
             val joined = room.id == activeRoomId
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(4.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = BorderStroke(
                     1.dp,
@@ -376,7 +376,7 @@ private fun RoomsTab(
                 )
             ) {
                 Row(
-                    modifier = Modifier.padding(14.dp),
+                    modifier = Modifier.padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -411,7 +411,7 @@ private fun RoomsTab(
                     Button(
                         onClick = { onJoin(room) },
                         enabled = !joined,
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(4.dp)
                     ) {
                         Text(if (joined) "Live" else stringResource(R.string.join))
                     }
@@ -436,7 +436,7 @@ private fun ActiveChannelTab(
 
     if (room == null) {
         Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Rounded.Mic, contentDescription = null, modifier = Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("Not connected to any voice room", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
@@ -450,14 +450,14 @@ private fun ActiveChannelTab(
     }
 
     LazyColumn(
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxSize()
     ) {
         // Honest Proximity / Group Mode Banner
         item {
             Card(
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(4.dp),
                 colors = CardDefaults.cardColors(
                     containerColor = if (voiceState.bridgeActive) BedrockColors.Teal.copy(alpha = 0.16f)
                     else MaterialTheme.colorScheme.surfaceVariant
@@ -467,8 +467,8 @@ private fun ActiveChannelTab(
                     if (voiceState.bridgeActive) BedrockColors.Teal else MaterialTheme.colorScheme.outline
                 )
             ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(room.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(room.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                     Text(
                         text = if (voiceState.bridgeActive) stringResource(R.string.proximity_active_banner)
                         else stringResource(R.string.proximity_fallback_banner),
@@ -501,10 +501,10 @@ private fun ActiveChannelTab(
         // Local Mic Meter & Primary Controls
         item {
             Card(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(4.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceEvenly
@@ -546,11 +546,11 @@ private fun ActiveChannelTab(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(58.dp)
-                                .clip(RoundedCornerShape(16.dp))
+                                .clip(RoundedCornerShape(4.dp))
                                 .background(
                                     if (voiceState.pttActive) BedrockColors.EmeraldBright else MaterialTheme.colorScheme.surfaceVariant
                                 )
-                                .border(2.dp, BedrockColors.Teal, RoundedCornerShape(16.dp))
+                                .border(2.dp, BedrockColors.Teal, RoundedCornerShape(4.dp))
                                 .pointerInteropFilter { ev ->
                                     when (ev.action) {
                                         MotionEvent.ACTION_DOWN -> { vm.setPttActive(true); true }
@@ -562,7 +562,7 @@ private fun ActiveChannelTab(
                         ) {
                             Text(
                                 stringResource(R.string.hold_to_talk),
-                                fontWeight = FontWeight.ExtraBold,
+                                fontWeight = FontWeight.SemiBold,
                                 color = if (voiceState.pttActive) Color(0xFF062111) else MaterialTheme.colorScheme.onSurface
                             )
                         }
@@ -635,7 +635,7 @@ private fun ControlCircle(
             modifier = Modifier.size(54.dp).clickable(onClick = onClick),
             shape = CircleShape,
             color = color.copy(alpha = 0.2f),
-            border = BorderStroke(1.5.dp, color)
+            border = BorderStroke(1.dp, color)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(icon, contentDescription = label, tint = color)
@@ -659,7 +659,7 @@ private fun ParticipantCard(
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(4.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(
             if (peer.speaking) 1.5.dp else 1.dp,
@@ -678,7 +678,7 @@ private fun ParticipantCard(
                 ) {
                     Text(
                         peer.displayName.take(1).uppercase(),
-                        fontWeight = FontWeight.ExtraBold,
+                        fontWeight = FontWeight.SemiBold,
                         color = if (peer.speaking) Color(0xFF062111) else MaterialTheme.colorScheme.onSurface
                     )
                 }
@@ -729,23 +729,23 @@ private fun FriendsTab(
     onInvite: (FriendEntry) -> Unit,
     onMessage: (FriendEntry) -> Unit
 ) {
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyColumn(contentPadding = PaddingValues(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
-            Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Card(shape = RoundedCornerShape(4.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    modifier = Modifier.fillMaxWidth().padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column {
                         Text(stringResource(R.string.friend_code), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(myCode.ifBlank { "Offline / Register first" }, fontWeight = FontWeight.ExtraBold)
+                        Text(myCode.ifBlank { "Offline / Register first" }, fontWeight = FontWeight.SemiBold)
                     }
                     Row {
                         if (myCode.isNotBlank()) {
                             IconButton(onClick = onCopyCode) { Icon(Icons.Rounded.ContentCopy, contentDescription = stringResource(R.string.copy)) }
                         }
-                        Button(onClick = onAddFriend, shape = RoundedCornerShape(12.dp)) {
+                        Button(onClick = onAddFriend, shape = RoundedCornerShape(4.dp)) {
                             Icon(Icons.Rounded.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
                             Text(stringResource(R.string.add_friend))
@@ -755,7 +755,7 @@ private fun FriendsTab(
             }
         }
         items(friends, key = { it.friendshipId }) { f ->
-            Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Card(shape = RoundedCornerShape(4.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -806,18 +806,18 @@ private fun GroupsTab(
     onCreate: () -> Unit,
     onJoinRoom: (String) -> Unit
 ) {
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyColumn(contentPadding = PaddingValues(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
-            Button(onClick = onCreate, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+            Button(onClick = onCreate, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(4.dp)) {
                 Icon(Icons.Rounded.Groups, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.create_group))
             }
         }
         items(groups, key = { it.id }) { g ->
-            Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Card(shape = RoundedCornerShape(4.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    modifier = Modifier.fillMaxWidth().padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -826,7 +826,7 @@ private fun GroupsTab(
                         Text(g.memberNames.joinToString(", "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (!g.roomId.isNullOrBlank()) {
-                        Button(onClick = { onJoinRoom(g.roomId!!) }, shape = RoundedCornerShape(12.dp)) {
+                        Button(onClick = { onJoinRoom(g.roomId!!) }, shape = RoundedCornerShape(4.dp)) {
                             Text(stringResource(R.string.join))
                         }
                     }
@@ -898,7 +898,7 @@ private fun DirectMessageDialog(
                             contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart
                         ) {
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(4.dp),
                                 color = if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
                             ) {
                                 Column(modifier = Modifier.padding(8.dp)) {

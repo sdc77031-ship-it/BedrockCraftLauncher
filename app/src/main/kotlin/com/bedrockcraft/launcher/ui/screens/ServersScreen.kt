@@ -105,12 +105,12 @@ fun ServersScreen(vm: MainViewModel) {
             ) {
                 Text(
                     stringResource(R.string.servers_title),
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.ExtraBold
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
                 )
                 OutlinedButton(
                     onClick = { vm.pingAllServers() },
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(4.dp)
                 ) {
                     Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
@@ -141,7 +141,7 @@ fun ServersScreen(vm: MainViewModel) {
                 }
             } else {
                 LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(bottom = 96.dp)
                 ) {
                     items(displayed, key = { it.id }) { srv ->
@@ -196,11 +196,11 @@ private fun ServerCard(
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(4.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
     ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(dotColor))
                 Spacer(Modifier.width(8.dp))
@@ -226,7 +226,7 @@ private fun ServerCard(
                     if (ping.motd.isNotBlank()) {
                         Text(ping.motd, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("v${ping.versionName}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
                         Text("${stringResource(R.string.players_label)}: ${ping.playersOnline}/${ping.playersMax}", style = MaterialTheme.typography.labelSmall)
                         Text("${ping.latencyMs} ms", style = MaterialTheme.typography.labelSmall, color = BedrockColors.EmeraldBright)
@@ -258,7 +258,7 @@ private fun ServerCard(
                     IconButton(onClick = onEdit) { Icon(Icons.Rounded.Edit, contentDescription = stringResource(R.string.edit_server)) }
                     IconButton(onClick = onDelete) { Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.delete), tint = BedrockColors.Danger) }
                 }
-                Button(onClick = onConnect, shape = RoundedCornerShape(12.dp)) {
+                Button(onClick = onConnect, shape = RoundedCornerShape(4.dp)) {
                     Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
                     Text(stringResource(R.string.connect))

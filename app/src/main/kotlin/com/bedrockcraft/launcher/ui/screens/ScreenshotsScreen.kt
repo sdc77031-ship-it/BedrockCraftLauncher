@@ -95,7 +95,7 @@ fun ScreenshotsScreen(
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null)
                 }
                 Column {
-                    Text(stringResource(R.string.screenshots_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
+                    Text(stringResource(R.string.screenshots_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                     Text("${screenshots.size}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -105,7 +105,7 @@ fun ScreenshotsScreen(
                 }
                 Button(
                     onClick = { imagePicker.launch(arrayOf("image/*")) },
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(4.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = BedrockColors.EmeraldBright, contentColor = Color(0xFF041C0E))
                 ) {
                     Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -134,9 +134,9 @@ fun ScreenshotsScreen(
                     val model: Any = if (item.isContentUri) Uri.parse(item.pathOrUri) else File(item.pathOrUri)
                     Card(
                         modifier = Modifier.fillMaxWidth().clickable { previewItem = item },
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(4.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+                        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
                     ) {
                         Column {
                             AsyncImage(
@@ -184,7 +184,7 @@ fun ScreenshotsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { vm.shareScreenshot(item) }, shape = RoundedCornerShape(10.dp)) {
+                        OutlinedButton(onClick = { vm.shareScreenshot(item) }, shape = RoundedCornerShape(4.dp)) {
                             Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
                             Text(stringResource(R.string.share_action))
@@ -195,7 +195,7 @@ fun ScreenshotsScreen(
                                     vm.deleteScreenshot(item)
                                     previewItem = null
                                 },
-                                shape = RoundedCornerShape(10.dp)
+                                shape = RoundedCornerShape(4.dp)
                             ) {
                                 Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(16.dp), tint = BedrockColors.Danger)
                                 Spacer(Modifier.width(4.dp))

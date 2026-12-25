@@ -156,9 +156,9 @@ fun InGameControlsScreen(
         // Start / Stop Overlay Banner
         Card(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            shape = MaterialTheme.shapes.large,
+            shape = RoundedCornerShape(4.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(1.dp, if (overlayRunning) BedrockColors.EmeraldBright else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+            border = BorderStroke(0.75.dp, if (overlayRunning) BedrockColors.EmeraldBright else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -221,7 +221,7 @@ fun InGameControlsScreen(
             }
             OutlinedButton(
                 onClick = { showNewProfileDialog = true },
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(4.dp),
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
             ) {
                 Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -348,7 +348,7 @@ private fun LayoutCanvasTab(
     cpsCurrent: Int
 ) {
     val density = LocalDensity.current
-    Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(modifier = Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(
                 if (editMode) "Edit Mode — drag buttons & HUD items" else "Preview Mode — tap buttons to test",
@@ -360,8 +360,8 @@ private fun LayoutCanvasTab(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(260.dp)
-                .background(Color(0xFF0A0D10), RoundedCornerShape(14.dp))
-                .border(1.5.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
+                .background(Color(0xFF0A0D10), RoundedCornerShape(4.dp))
+                .border(1.5.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(4.dp))
         ) {
             val wPx = with(density) { maxWidth.toPx() }
             val hPx = with(density) { maxHeight.toPx() }
@@ -380,7 +380,7 @@ private fun LayoutCanvasTab(
                 Surface(
                     shape = RoundedCornerShape(6.dp),
                     color = Color(0xBF101214),
-                    border = BorderStroke(1.dp, if (editMode) BedrockColors.TealGlow else Color(0xFF2C323B)),
+                    border = BorderStroke(0.75.dp, if (editMode) BedrockColors.TealGlow else Color(0xFF2C323B)),
                     modifier = Modifier
                         .offset { IntOffset(xPx, yPx) }
                         .alpha(el.opacity.coerceIn(0.2f, 1f))
@@ -416,9 +416,9 @@ private fun LayoutCanvasTab(
                 val yPx = (b.yFraction * hPx).roundToInt()
                 val color = runCatching { Color(android.graphics.Color.parseColor(b.colorHex)) }.getOrDefault(BedrockColors.Teal)
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(4.dp),
                     color = color,
-                    border = if (b.showBorder) BorderStroke(1.dp, Color.White.copy(alpha = 0.6f)) else null,
+                    border = if (b.showBorder) BorderStroke(0.75.dp, Color.White.copy(alpha = 0.6f)) else null,
                     modifier = Modifier
                         .offset { IntOffset(xPx, yPx) }
                         .size((b.widthDp * 0.78f).dp, (b.heightDp * 0.78f).dp)
@@ -460,7 +460,7 @@ private fun ButtonsListTab(
     onUpdateProfile: (ControlProfile) -> Unit
 ) {
     LazyColumn(
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
@@ -474,7 +474,7 @@ private fun ButtonsListTab(
             Card(
                 shape = MaterialTheme.shapes.medium,
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -513,14 +513,14 @@ private fun HudListTab(
     onUpdateProfile: (ControlProfile) -> Unit
 ) {
     LazyColumn(
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         items(profile.hudElements, key = { it.id }) { el ->
             Card(
                 shape = MaterialTheme.shapes.medium,
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -576,16 +576,16 @@ private fun CpsTesterTab(
     onUpdateProfile: (ControlProfile) -> Unit
 ) {
     LazyColumn(
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item {
             Card(
-                shape = MaterialTheme.shapes.large,
+                shape = RoundedCornerShape(4.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
             ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         CpsMetric("CURRENT", "$cpsCurrent")
                         CpsMetric("MAX", "$cpsMax")
@@ -595,7 +595,7 @@ private fun CpsTesterTab(
                     Button(
                         onClick = onTap,
                         modifier = Modifier.fillMaxWidth().height(92.dp),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(4.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.primary)
                     ) {
                         Icon(Icons.Rounded.TouchApp, contentDescription = null, modifier = Modifier.size(28.dp))
@@ -614,11 +614,11 @@ private fun CpsTesterTab(
         }
         item {
             Card(
-                shape = MaterialTheme.shapes.large,
+                shape = RoundedCornerShape(4.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
             ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("Show CPS in Overlay", style = MaterialTheme.typography.titleSmall)
                         Switch(checked = profile.cpsEnabled, onCheckedChange = { onUpdateProfile(profile.copy(cpsEnabled = it)) })
@@ -636,7 +636,7 @@ private fun CpsTesterTab(
 @Composable
 private fun CpsMetric(label: String, value: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
+        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
         Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

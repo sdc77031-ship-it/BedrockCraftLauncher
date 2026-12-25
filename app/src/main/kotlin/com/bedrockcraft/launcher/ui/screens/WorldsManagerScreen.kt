@@ -106,7 +106,7 @@ fun WorldsManagerScreen(
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null)
                 }
                 Column {
-                    Text(stringResource(R.string.worlds_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
+                    Text(stringResource(R.string.worlds_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                     Text(
                         "${worlds.size} • ${backups.size} ${stringResource(R.string.backups_label).lowercase()}",
                         style = MaterialTheme.typography.labelSmall,
@@ -131,25 +131,25 @@ fun WorldsManagerScreen(
                 }
             } else {
                 LazyColumn(
-                    contentPadding = PaddingValues(16.dp),
+                    contentPadding = PaddingValues(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(worlds, key = { "${it.instanceId}:${it.world.folderPath}" }) { item ->
                         Card(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(18.dp),
+                            shape = RoundedCornerShape(4.dp),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+                            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
                         ) {
                             Row(
-                                modifier = Modifier.padding(14.dp),
+                                modifier = Modifier.padding(10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Box(
                                     modifier = Modifier
                                         .size(52.dp)
-                                        .clip(RoundedCornerShape(12.dp))
+                                        .clip(RoundedCornerShape(4.dp))
                                         .background(MaterialTheme.colorScheme.surfaceVariant),
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -179,7 +179,7 @@ fun WorldsManagerScreen(
                                 }
                                 OutlinedButton(
                                     onClick = { vm.backupWorld(item.instanceId, item.world) { reloadTick++ } },
-                                    shape = RoundedCornerShape(12.dp)
+                                    shape = RoundedCornerShape(4.dp)
                                 ) {
                                     Icon(Icons.Rounded.Backup, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
@@ -197,17 +197,17 @@ fun WorldsManagerScreen(
                 }
             } else {
                 LazyColumn(
-                    contentPadding = PaddingValues(16.dp),
+                    contentPadding = PaddingValues(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(backups, key = { it.backup.filePath }) { item ->
                         Card(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(18.dp),
+                            shape = RoundedCornerShape(4.dp),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+                            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
                         ) {
-                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(item.backup.worldName, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -222,12 +222,12 @@ fun WorldsManagerScreen(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
-                                    Surface(shape = RoundedCornerShape(8.dp), color = BedrockColors.Emerald.copy(alpha = 0.16f)) {
+                                    Surface(shape = RoundedCornerShape(4.dp), color = BedrockColors.Emerald.copy(alpha = 0.16f)) {
                                         Text(".mcworld", style = MaterialTheme.typography.labelSmall, color = BedrockColors.EmeraldBright, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
                                     }
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    OutlinedButton(onClick = { vm.restoreWorldBackup(item.instanceId, item.backup) { reloadTick++ } }, shape = RoundedCornerShape(10.dp)) {
+                                    OutlinedButton(onClick = { vm.restoreWorldBackup(item.instanceId, item.backup) { reloadTick++ } }, shape = RoundedCornerShape(4.dp)) {
                                         Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(4.dp))
                                         Text(stringResource(R.string.restore_action))
@@ -235,7 +235,7 @@ fun WorldsManagerScreen(
                                     OutlinedButton(onClick = {
                                         pendingExport = item.backup
                                         exportLauncher.launch(item.backup.fileName)
-                                    }, shape = RoundedCornerShape(10.dp)) {
+                                    }, shape = RoundedCornerShape(4.dp)) {
                                         Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(4.dp))
                                         Text(stringResource(R.string.export_action))

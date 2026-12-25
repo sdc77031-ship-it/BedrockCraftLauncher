@@ -137,8 +137,8 @@ fun PerformanceScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -146,7 +146,7 @@ fun PerformanceScreen(
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null)
                 }
                 Column {
-                    Text(stringResource(R.string.perf_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold)
+                    Text(stringResource(R.string.perf_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Text(
                         "${metrics.hardwareName} • ${metrics.cpuCores} cores • ${metrics.abiSummary}",
                         style = MaterialTheme.typography.labelSmall,
@@ -160,11 +160,11 @@ fun PerformanceScreen(
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(4.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, BedrockColors.Teal.copy(alpha = 0.4f))
+                border = BorderStroke(0.75.dp, BedrockColors.Teal.copy(alpha = 0.4f))
             ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -174,7 +174,7 @@ fun PerformanceScreen(
                             Icon(Icons.Rounded.Speed, contentDescription = null, tint = BedrockColors.TealGlow)
                             Text(stringResource(R.string.perf_live_monitor), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         }
-                        Surface(shape = RoundedCornerShape(8.dp), color = BedrockColors.Emerald.copy(alpha = 0.16f)) {
+                        Surface(shape = RoundedCornerShape(4.dp), color = BedrockColors.Emerald.copy(alpha = 0.16f)) {
                             Text(
                                 "UI ${uiFps} FPS",
                                 style = MaterialTheme.typography.labelSmall,
@@ -233,7 +233,7 @@ fun PerformanceScreen(
 
                     // Thermal & Battery chips
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+                        Surface(shape = RoundedCornerShape(4.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
                             Text(
                                 "Thermal: ${metrics.thermalStatus}",
                                 style = MaterialTheme.typography.labelSmall,
@@ -241,7 +241,7 @@ fun PerformanceScreen(
                             )
                         }
                         metrics.batteryTempC?.let { temp ->
-                            Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+                            Surface(shape = RoundedCornerShape(4.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
                                 Text(
                                     "${"%.1f".format(temp)}°C • ${metrics.batteryPercent ?: 0}%",
                                     style = MaterialTheme.typography.labelSmall,
@@ -252,7 +252,7 @@ fun PerformanceScreen(
                     }
 
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(4.dp),
                         color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -273,11 +273,11 @@ fun PerformanceScreen(
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(4.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
             ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Rounded.Memory, contentDescription = null, tint = BedrockColors.EmeraldBright)
                         Text(
@@ -345,14 +345,14 @@ fun PerformanceScreen(
                             },
                             enabled = activeInstance != null,
                             modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(4.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = BedrockColors.EmeraldBright, contentColor = Color(0xFF041C0E))
                         ) {
                             Text(stringResource(R.string.apply_action), fontWeight = FontWeight.Bold)
                         }
                         OutlinedButton(
                             onClick = { showSaveDialog = true },
-                            shape = RoundedCornerShape(12.dp)
+                            shape = RoundedCornerShape(4.dp)
                         ) {
                             Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
@@ -374,12 +374,12 @@ fun PerformanceScreen(
         items(profiles, key = { it.id }) { p ->
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(4.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
             ) {
                 Row(
-                    modifier = Modifier.padding(14.dp),
+                    modifier = Modifier.padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -412,7 +412,7 @@ fun PerformanceScreen(
                             rendererMode = p.rendererMode
                             vm.applyPerfProfile(p, activeInstance)
                         },
-                        shape = RoundedCornerShape(10.dp)
+                        shape = RoundedCornerShape(4.dp)
                     ) {
                         Text(stringResource(R.string.apply_action))
                     }

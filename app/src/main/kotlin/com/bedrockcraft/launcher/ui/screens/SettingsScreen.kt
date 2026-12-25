@@ -107,7 +107,7 @@ fun SettingsScreen(
         item {
             Text(
                 stringResource(R.string.settings_title),
-                style = MaterialTheme.typography.headlineSmall,
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
         }
@@ -128,16 +128,16 @@ fun SettingsScreen(
                     OutlinedButton(onClick = onNavigatePerformance, shape = RoundedCornerShape(6.dp)) {
                         Text(stringResource(R.string.perf_title))
                     }
-                    OutlinedButton(onClick = onNavigateServers, shape = RoundedCornerShape(12.dp)) {
+                    OutlinedButton(onClick = onNavigateServers, shape = RoundedCornerShape(4.dp)) {
                         Text(stringResource(R.string.nav_servers))
                     }
-                    OutlinedButton(onClick = onNavigateWorlds, shape = RoundedCornerShape(12.dp)) {
+                    OutlinedButton(onClick = onNavigateWorlds, shape = RoundedCornerShape(4.dp)) {
                         Text(stringResource(R.string.worlds_title))
                     }
-                    OutlinedButton(onClick = onNavigateScreenshots, shape = RoundedCornerShape(12.dp)) {
+                    OutlinedButton(onClick = onNavigateScreenshots, shape = RoundedCornerShape(4.dp)) {
                         Text(stringResource(R.string.screenshots_title))
                     }
-                    OutlinedButton(onClick = onNavigateHistory, shape = RoundedCornerShape(12.dp)) {
+                    OutlinedButton(onClick = onNavigateHistory, shape = RoundedCornerShape(4.dp)) {
                         Text(stringResource(R.string.history_title))
                     }
                 }
@@ -446,7 +446,7 @@ fun SettingsScreen(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    OutlinedButton(onClick = { vm.refreshAuthLog() }, shape = RoundedCornerShape(8.dp)) {
+                    OutlinedButton(onClick = { vm.refreshAuthLog() }, shape = RoundedCornerShape(4.dp)) {
                         Text(stringResource(R.string.refresh))
                     }
                     if (mcLogcat.isNotBlank()) {
@@ -454,7 +454,7 @@ fun SettingsScreen(
                             val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                             cm.setPrimaryClip(android.content.ClipData.newPlainText("BclMcLogcat", mcLogcat))
                             vm.emitMessage(context.getString(R.string.copied))
-                        }, shape = RoundedCornerShape(8.dp)) {
+                        }, shape = RoundedCornerShape(4.dp)) {
                             Text("Logcat")
                         }
                     }
@@ -463,10 +463,10 @@ fun SettingsScreen(
                             val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                             cm.setPrimaryClip(android.content.ClipData.newPlainText("BclAuthLog", authLog))
                             vm.emitMessage(context.getString(R.string.copied))
-                        }, shape = RoundedCornerShape(8.dp)) {
+                        }, shape = RoundedCornerShape(4.dp)) {
                             Text(stringResource(R.string.copy))
                         }
-                        OutlinedButton(onClick = { vm.clearAuthLog() }, shape = RoundedCornerShape(8.dp)) {
+                        OutlinedButton(onClick = { vm.clearAuthLog() }, shape = RoundedCornerShape(4.dp)) {
                             Text(stringResource(R.string.clear_all))
                         }
                     }
@@ -513,11 +513,11 @@ fun SettingsScreen(
 private fun SettingsCard(title: String, content: @Composable () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(4.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline)
     ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
             content()
         }
@@ -552,7 +552,7 @@ private fun PermissionRow(label: String, granted: Boolean, onRequest: () -> Unit
         if (granted) {
             Text(stringResource(R.string.granted), style = MaterialTheme.typography.labelMedium, color = BedrockColors.EmeraldBright, fontWeight = FontWeight.Bold)
         } else {
-            OutlinedButton(onClick = onRequest, shape = RoundedCornerShape(10.dp)) { Text(stringResource(R.string.grant)) }
+            OutlinedButton(onClick = onRequest, shape = RoundedCornerShape(4.dp)) { Text(stringResource(R.string.grant)) }
         }
     }
 }

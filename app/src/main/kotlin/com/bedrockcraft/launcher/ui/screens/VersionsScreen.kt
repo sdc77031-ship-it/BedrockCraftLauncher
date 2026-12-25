@@ -78,6 +78,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.bedrockcraft.launcher.MainViewModel
@@ -92,6 +93,8 @@ import com.bedrockcraft.launcher.core.model.NativeLibraryEntry
 import com.bedrockcraft.launcher.core.model.RendererMode
 import com.bedrockcraft.launcher.core.model.WorldBackupEntry
 import com.bedrockcraft.launcher.core.model.WorldEntry
+import com.bedrockcraft.launcher.ui.components.ClientButton
+import com.bedrockcraft.launcher.ui.components.ClientButtonStyle
 import com.bedrockcraft.launcher.ui.theme.BedrockColors
 import java.io.File
 
@@ -117,183 +120,120 @@ fun VersionsScreen(
 
     LaunchedEffect(Unit) { vm.reloadInstances() }
 
-    LazyColumn(
+    Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(androidx.compose.ui.graphics.Color.Transparent),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .background(Color.Transparent)
     ) {
-        // Header
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        stringResource(R.string.versions_title),
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                    Text(
-                        stringResource(R.string.versions_subtitle),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onNavigateWorlds) {
-                        Icon(androidx.compose.material.icons.Icons.Rounded.Public, contentDescription = stringResource(R.string.worlds_title))
-                    }
-                    IconButton(onClick = onNavigateHistory) {
-                        Icon(androidx.compose.material.icons.Icons.Rounded.History, contentDescription = stringResource(R.string.history_title))
-                    }
-                    IconButton(onClick = onNavigateSettings) {
-                        Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.quick_settings))
-                    }
-                }
-            }
+        // Slim instance manager toolbar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            ClientButton(
+                text = stringResource(R.string.import_apk),
+                icon = Icons.Rounded.FileUpload,
+                style = ClientButtonStyle.PRIMARY,
+                enabled = importProgress == null,
+                onClick = { apkPicker.launch(arrayOf("*/*")) },
+                heightDp = 30
+            )
+            ClientButton(
+                text = stringResource(R.string.install_from_system),
+                icon = Icons.Rounded.Download,
+                style = ClientButtonStyle.SECONDARY,
+                enabled = license.isInstalled && importProgress == null,
+                onClick = { vm.importInstalledAsInstance() },
+                heightDp = 30
+            )
+            Spacer(Modifier.weight(1f))
+            com.bedrockcraft.launcher.ui.components.ClientIconButton(
+                icon = Icons.Rounded.Public,
+                contentDescription = stringResource(R.string.worlds_title),
+                onClick = onNavigateWorlds,
+                sizeDp = 28
+            )
+            com.bedrockcraft.launcher.ui.components.ClientIconButton(
+                icon = Icons.Rounded.History,
+                contentDescription = stringResource(R.string.history_title),
+                onClick = onNavigateHistory,
+                sizeDp = 28
+            )
         }
+        HorizontalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outline)
 
-        // Direct Import Mode Status Card (no launcher-side Google Play requirement)
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = BedrockColors.Emerald.copy(alpha = 0.12f)
-                ),
-                border = BorderStroke(1.dp, BedrockColors.Emerald)
-            ) {
-                Row(
-                    modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        Icons.Rounded.VerifiedUser,
-                        contentDescription = null,
-                        tint = BedrockColors.EmeraldBright
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (license.isInstalled) {
-                                "Direct APK Import • System MC ${license.installedVersion ?: ""} detected"
-                            } else {
-                                "Direct APK Import Enabled"
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "Any Minecraft Bedrock APK/bundle is accepted without a launcher-side Google Play check. Each instance runs in isolated :minecraft storage.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        }
-
-        // Import APK / Snapshot Installed Controls
-        item {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(
-                    onClick = { apkPicker.launch(arrayOf("*/*")) },
-                    enabled = importProgress == null,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = BedrockColors.EmeraldBright,
-                        contentColor = Color(0xFF062111)
-                    )
-                ) {
-                    Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.import_apk), fontWeight = FontWeight.Bold)
-                }
-                OutlinedButton(
-                    onClick = { vm.importInstalledAsInstance() },
-                    enabled = license.isInstalled && importProgress == null,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.install_from_system), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
-
-        // Active import progress bar
         importProgress?.let { prog ->
-            item {
-                Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("${prog.status} (${prog.percent}%)", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-                        LinearProgressIndicator(progress = { prog.percent / 100f }, modifier = Modifier.fillMaxWidth())
-                    }
-                }
-            }
-        }
-
-        // Empty state
-        if (instances.isEmpty()) {
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(24.dp).fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(Icons.Rounded.Memory, contentDescription = null, modifier = Modifier.size(42.dp), tint = MaterialTheme.colorScheme.tertiary)
-                        Text(stringResource(R.string.empty_instances_title), fontWeight = FontWeight.Bold)
-                        Text(
-                            stringResource(R.string.empty_instances_desc),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        } else {
-            items(instances, key = { it.id }) { inst ->
-                InstanceCard(
-                    instance = inst,
-                    onPlay = { vm.launchInstance(inst) },
-                    onSetPrimary = { vm.setPrimaryInstance(inst.id) },
-                    onRename = { pendingRenameInstance = inst },
-                    onBackups = { pendingBackupInstance = inst },
-                    onConfigure = { pendingConfigInstance = inst },
-                    onDelete = { pendingDeleteInstance = inst }
-                )
-            }
-        }
-
-        // Honest launch matrix guide
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(stringResource(R.string.compat_matrix_title), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                Text("${prog.status} (${prog.percent}%)", fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                LinearProgressIndicator(progress = { prog.percent / 100f }, modifier = Modifier.fillMaxWidth().height(2.dp))
+            }
+            HorizontalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outline)
+        }
+
+        // Table header
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.5f))
+                .padding(horizontal = 12.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("INSTANCE", fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = androidx.compose.ui.unit.TextUnit(0.6f, androidx.compose.ui.unit.TextUnitType.Sp), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+            Text("ACTIONS", fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = androidx.compose.ui.unit.TextUnit(0.6f, androidx.compose.ui.unit.TextUnitType.Sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        HorizontalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outline)
+
+        LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            if (instances.isEmpty()) {
+                item {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(Icons.Rounded.Memory, contentDescription = null, modifier = Modifier.size(28.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.empty_instances_title), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Text(stringResource(R.string.empty_instances_desc), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            } else {
+                items(instances, key = { it.id }) { inst ->
+                    InstanceRow(
+                        instance = inst,
+                        onPlay = { vm.launchInstance(inst) },
+                        onSetPrimary = { vm.setPrimaryInstance(inst.id) },
+                        onRename = { pendingRenameInstance = inst },
+                        onBackups = { pendingBackupInstance = inst },
+                        onConfigure = { pendingConfigInstance = inst },
+                        onDelete = { pendingDeleteInstance = inst }
+                    )
+                    HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                }
+            }
+
+            // Compact inline status note at bottom
+            item {
+                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        stringResource(R.string.compat_matrix_body),
-                        style = MaterialTheme.typography.labelSmall,
+                        if (license.isInstalled) "Direct APK import active · System MC ${license.installedVersion ?: ""} detected"
+                        else "Direct APK import active · Isolated :minecraft storage",
+                        fontSize = 10.5.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    Text(stringResource(R.string.compat_matrix_body), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f))
                 }
             }
         }
-        item { Spacer(Modifier.height(16.dp)) }
     }
 
     pendingBackupInstance?.let { inst ->
@@ -309,49 +249,29 @@ fun VersionsScreen(
         var profile by remember(inst.id) { mutableStateOf(inst.profileName) }
         AlertDialog(
             onDismissRequest = { pendingRenameInstance = null },
-            title = { Text(stringResource(R.string.rename_profile)) },
+            title = { Text(stringResource(R.string.rename_profile), style = MaterialTheme.typography.titleMedium) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = it },
-                        label = { Text(stringResource(R.string.display_name)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = profile,
-                        onValueChange = { profile = it },
-                        label = { Text(stringResource(R.string.profile_label)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(stringResource(R.string.display_name)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = profile, onValueChange = { profile = it }, label = { Text(stringResource(R.string.profile_label)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    vm.renameInstanceProfile(inst, name, profile)
-                    pendingRenameInstance = null
-                }) { Text(stringResource(R.string.save)) }
+                Button(onClick = { vm.renameInstanceProfile(inst, name, profile); pendingRenameInstance = null }) { Text(stringResource(R.string.save)) }
             },
-            dismissButton = {
-                TextButton(onClick = { pendingRenameInstance = null }) { Text(stringResource(R.string.cancel)) }
-            }
+            dismissButton = { TextButton(onClick = { pendingRenameInstance = null }) { Text(stringResource(R.string.cancel)) } }
         )
     }
 
     pendingDeleteInstance?.let { inst ->
         AlertDialog(
             onDismissRequest = { pendingDeleteInstance = null },
-            title = { Text(stringResource(R.string.delete_instance_title)) },
-            text = { Text("Delete '${inst.displayName}' (v${inst.versionName}), its isolated worlds, backups, and ${FormatUtils.formatBytes(inst.totalSizeBytes)} on disk?") },
+            title = { Text(stringResource(R.string.delete_instance_title), style = MaterialTheme.typography.titleMedium) },
+            text = { Text("Delete '${inst.displayName}' (v${inst.versionName}), isolated worlds, backups, and ${FormatUtils.formatBytes(inst.totalSizeBytes)}?", fontSize = 12.sp) },
             confirmButton = {
                 Button(
                     colors = ButtonDefaults.buttonColors(containerColor = BedrockColors.Danger),
-                    onClick = {
-                        vm.deleteInstance(inst.id)
-                        pendingDeleteInstance = null
-                    }
+                    onClick = { vm.deleteInstance(inst.id); pendingDeleteInstance = null }
                 ) { Text(stringResource(R.string.delete)) }
             },
             dismissButton = { TextButton(onClick = { pendingDeleteInstance = null }) { Text(stringResource(R.string.cancel)) } }
@@ -360,7 +280,7 @@ fun VersionsScreen(
 }
 
 @Composable
-private fun InstanceCard(
+private fun InstanceRow(
     instance: GameInstance,
     onPlay: () -> Unit,
     onSetPrimary: () -> Unit,
@@ -369,144 +289,105 @@ private fun InstanceCard(
     onConfigure: () -> Unit,
     onDelete: () -> Unit
 ) {
+    var menuOpen by remember { mutableStateOf(false) }
     val compatColor = when (instance.compatibility.level) {
-        CompatibilityLevel.SUPPORTED -> BedrockColors.EmeraldBright
+        CompatibilityLevel.SUPPORTED -> BedrockColors.Emerald
         CompatibilityLevel.WARNING -> BedrockColors.Warning
         CompatibilityLevel.UNSUPPORTED -> BedrockColors.Danger
     }
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(
-            if (instance.isPrimary) 1.5.dp else 1.dp,
-            if (instance.isPrimary) BedrockColors.EmeraldBright else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
-        )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                if (instance.isPrimary) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f)
+                else Color.Transparent
+            )
+            .clickable { menuOpen = true }
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(
-                    modifier = Modifier
-                        .size(54.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (!instance.iconPath.isNullOrBlank() && File(instance.iconPath!!).exists()) {
-                        AsyncImage(
-                            model = File(instance.iconPath!!),
-                            contentDescription = instance.displayName,
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop
-                        )
-                    } else {
-                        Icon(Icons.Rounded.Memory, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
-                    }
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            instance.displayName,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        if (instance.isPrimary) {
-                            Surface(shape = RoundedCornerShape(6.dp), color = BedrockColors.Emerald.copy(alpha = 0.22f)) {
-                                Text("PRIMARY", style = MaterialTheme.typography.labelSmall, color = BedrockColors.EmeraldBright, modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp))
-                            }
-                        }
-                    }
-                    Text(
-                        "v${instance.versionName} (${instance.versionCode}) • ${if (instance.source == InstanceSource.SYSTEM_INSTALLED) "System Snapshot" else "Imported APK"}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        "${instance.packageName} • ABI: ${instance.abiList.ifEmpty { listOf("none") }.joinToString()}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        "APK ${FormatUtils.formatBytes(instance.apkSizeBytes)} • Data ${FormatUtils.formatBytes(instance.dataSizeBytes)} • Splits ${instance.splitCount}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                IconButton(onClick = onSetPrimary) {
-                    Icon(
-                        if (instance.isPrimary) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                        contentDescription = "Set Primary",
-                        tint = if (instance.isPrimary) BedrockColors.EmeraldBright else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+        // Crisp 32dp square icon
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center
+        ) {
+            if (!instance.iconPath.isNullOrBlank() && File(instance.iconPath!!).exists()) {
+                AsyncImage(model = File(instance.iconPath!!), contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            } else {
+                Icon(Icons.Rounded.Memory, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+            }
+        }
+
+        // Dense info block (name + status dot + version/size/loader)
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = instance.displayName,
+                    fontSize = 12.5.sp,
+                    fontWeight = if (instance.isPrimary) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (instance.isPrimary) {
+                    com.bedrockcraft.launcher.ui.components.ClientTag("ACTIVE", BedrockColors.Emerald)
                 }
             }
-
-            // Compatibility + ELF status pill
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = compatColor.copy(alpha = 0.14f),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(
-                            if (instance.compatibility.level == CompatibilityLevel.SUPPORTED) Icons.Rounded.CheckCircle else Icons.Rounded.Warning,
-                            contentDescription = null,
-                            tint = compatColor,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(instance.compatibility.summary, style = MaterialTheme.typography.labelMedium, color = compatColor, fontWeight = FontWeight.Bold)
-                    }
-                    instance.elfInfo?.let { elf ->
-                        Text(
-                            "ELF: ${elf.abiName} • 64-bit=${elf.is64Bit} • Align=${elf.pageAlignmentBytes}B (${if (elf.is16KbAligned) "16KB OK" else "4KB"})",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Text(
-                        "Loader: ${loaderModeLabel(instance.effectiveLoaderMode)} • Render: ${rendererModeLabel(instance.effectiveRendererMode)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.tertiary,
-                        fontWeight = FontWeight.Medium
-                    )
-                    instance.compatibility.reasons.forEach { reason ->
-                        Text("• $reason", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Box(modifier = Modifier.size(6.dp).clip(RoundedCornerShape(2.dp)).background(compatColor))
+                Text(
+                    text = "v${instance.versionName} · ${FormatUtils.formatBytes(instance.apkSizeBytes + instance.dataSizeBytes)} · ${loaderModeLabel(instance.effectiveLoaderMode)} · ${rendererModeLabel(instance.effectiveRendererMode)}",
+                    fontSize = 10.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
+        }
 
-            // Actions
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row {
-                    IconButton(onClick = onRename) { Icon(Icons.Rounded.Edit, contentDescription = stringResource(R.string.rename_profile)) }
-                    IconButton(onClick = onBackups) { Icon(Icons.Rounded.Backup, contentDescription = "World Backups") }
-                    IconButton(onClick = onConfigure) { Icon(Icons.Rounded.Tune, contentDescription = "Instance Settings") }
-                    IconButton(onClick = onDelete) { Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.delete), tint = BedrockColors.Danger) }
-                }
-                Button(
-                    onClick = onPlay,
-                    enabled = instance.compatibility.level != CompatibilityLevel.UNSUPPORTED,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = BedrockColors.EmeraldBright,
-                        contentColor = Color(0xFF062111)
-                    )
-                ) {
-                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(stringResource(R.string.play_short), fontWeight = FontWeight.Bold)
-                }
+        // Compact Play button + context menu
+        ClientButton(
+            text = stringResource(R.string.play_short),
+            icon = Icons.Rounded.PlayArrow,
+            style = ClientButtonStyle.PRIMARY,
+            enabled = instance.compatibility.level != CompatibilityLevel.UNSUPPORTED,
+            onClick = onPlay,
+            heightDp = 28
+        )
+        Box {
+            com.bedrockcraft.launcher.ui.components.ClientIconButton(
+                icon = Icons.Rounded.Tune,
+                contentDescription = "Manage",
+                onClick = { menuOpen = true },
+                sizeDp = 28
+            )
+            androidx.compose.material3.DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(if (instance.isPrimary) "Primary instance" else "Set as Primary", fontSize = 12.sp) },
+                    onClick = { menuOpen = false; onSetPrimary() }
+                )
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text("Configure (Loader / Renderer)", fontSize = 12.sp) },
+                    onClick = { menuOpen = false; onConfigure() }
+                )
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text("Rename profile", fontSize = 12.sp) },
+                    onClick = { menuOpen = false; onRename() }
+                )
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text("World backups", fontSize = 12.sp) },
+                    onClick = { menuOpen = false; onBackups() }
+                )
+                HorizontalDivider()
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(stringResource(R.string.delete), fontSize = 12.sp, color = BedrockColors.Danger) },
+                    onClick = { menuOpen = false; onDelete() }
+                )
             }
         }
     }

@@ -274,7 +274,7 @@ class InGameOverlayService : Service() {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         val closeBtn = TextView(this).apply {
-            text = "  ✕  "
+            text = "Close"
             setTextColor(Color.WHITE)
             textSize = 15f
             setOnClickListener { toggleMenuPanel() }
@@ -319,7 +319,7 @@ class InGameOverlayService : Service() {
         val timerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, (6 * d).toInt(), 0, (6 * d).toInt())
-            addView(makeChipButton("Timer ▶/❚❚", "#1D2D2E", "#4FB5A8") {
+            addView(makeChipButton("Timer", "#1D2D2E", "#4FB5A8") {
                 InGameSessionState.toggleTimer()
                 updateMenuContent()
             }, LinearLayout.LayoutParams(0, (34 * d).toInt(), 1f).apply { marginEnd = (6 * d).toInt() })

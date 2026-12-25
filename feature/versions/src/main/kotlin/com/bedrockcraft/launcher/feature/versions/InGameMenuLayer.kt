@@ -602,7 +602,7 @@ class InGameMenuLayer(
                 HudWidgetType.PING -> tv.text = "PING —"
                 HudWidgetType.TIMER -> tv.text = timerStr
                 HudWidgetType.CLOCK -> tv.text = clockStr
-                HudWidgetType.VOICE_INDICATOR -> tv.text = "MIC •"
+                HudWidgetType.VOICE_INDICATOR -> tv.text = "MIC"
                 else -> Unit
             }
         }
@@ -648,7 +648,7 @@ class InGameMenuLayer(
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
         })
         val closeBtn = TextView(activity).apply {
-            text = "✕"
+            text = "Close"
             gravity = Gravity.CENTER
             setTextColor(COLOR_TEXT_MAIN)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
@@ -682,7 +682,7 @@ class InGameMenuLayer(
         actionsRow.addView(makeChipButton("Reset CPS") {
             clickTimestamps.clear(); maxCps = 0; totalClicks = 0L; updateDynamicHudTexts()
         }.apply { layoutParams = LinearLayout.LayoutParams(0, dp(34), 1f).apply { marginEnd = dp(6) } })
-        actionsRow.addView(makeChipButton("Timer ⏯") {
+        actionsRow.addView(makeChipButton("Timer") {
             val now = SystemClock.uptimeMillis()
             if (timerRunning) {
                 timerElapsedBaseMs += (now - timerStartedAtMs)
@@ -710,7 +710,7 @@ class InGameMenuLayer(
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         }
-        listOf("↖" to (0f to 0f), "↗" to (1f to 0f), "↙" to (0f to 1f), "↘" to (1f to 1f)).forEachIndexed { idx, (lbl, xy) ->
+        listOf("TL" to (0f to 0f), "TR" to (1f to 0f), "BL" to (0f to 1f), "BR" to (1f to 1f)).forEachIndexed { idx, (lbl, xy) ->
             cornerRow.addView(makeChipButton(lbl) {
                 xFraction = xy.first; yFraction = xy.second; applyButtonBounds(); savePrefs()
             }.apply {
