@@ -14,7 +14,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -26,6 +25,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -51,6 +51,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -88,12 +89,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.bedrockcraft.launcher.core.common.AppearanceStore
 import com.bedrockcraft.launcher.core.model.AppThemeMode
 import com.bedrockcraft.launcher.core.model.PluginPermission
+import com.bedrockcraft.launcher.core.model.ScreenBackgroundTarget
 import com.bedrockcraft.launcher.feature.versions.MinecraftHostActivity
+import com.bedrockcraft.launcher.ui.components.CustomBackgroundLayer
 import com.bedrockcraft.launcher.ui.screens.AddonsScreen
+import com.bedrockcraft.launcher.ui.screens.AppearanceScreen
 import com.bedrockcraft.launcher.ui.screens.ForgeScreen
 import com.bedrockcraft.launcher.ui.screens.HomeScreen
+import com.bedrockcraft.launcher.ui.screens.HudEditorScreen
 import com.bedrockcraft.launcher.ui.screens.InGameControlsScreen
 import com.bedrockcraft.launcher.ui.screens.LaunchHistoryScreen
 import com.bedrockcraft.launcher.ui.screens.PerformanceScreen
@@ -105,19 +111,17 @@ import com.bedrockcraft.launcher.ui.screens.VersionsScreen
 import com.bedrockcraft.launcher.ui.screens.VoiceAndSocialScreen
 import com.bedrockcraft.launcher.ui.screens.WorldsManagerScreen
 import com.bedrockcraft.launcher.ui.theme.BedrockCraftTheme
-import com.bedrockcraft.launcher.ui.theme.liquidGlass
-import com.bedrockcraft.launcher.ui.theme.liquidGlassPill
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-sealed class NavTab(val route: String, val labelRes: Int, val icon: ImageVector) {
-    data object Home : NavTab("home", R.string.nav_home, Icons.Rounded.Home)
-    data object Versions : NavTab("versions", R.string.nav_versions_short, Icons.Rounded.Memory)
-    data object Forge : NavTab("forge", R.string.nav_forge, Icons.Rounded.AutoAwesome)
-    data object Addons : NavTab("addons", R.string.nav_addons, Icons.Rounded.Extension)
-    data object Plugins : NavTab("plugins", R.string.nav_plugins, Icons.Rounded.Widgets)
-    data object Voice : NavTab("voice", R.string.nav_voice_short, Icons.Rounded.Mic)
-    data object Settings : NavTab("settings", R.string.nav_settings_short, Icons.Rounded.Settings)
+sealed class NavTab(val route: String, val labelRes: Int, val icon: ImageVector, val bgTarget: ScreenBackgroundTarget) {
+    data object Home : NavTab("home", R.string.nav_home, Icons.Rounded.Home, ScreenBackgroundTarget.HOME)
+    data object Versions : NavTab("versions", R.string.nav_versions_short, Icons.Rounded.Memory, ScreenBackgroundTarget.VERSIONS)
+    data object Forge : NavTab("forge", R.string.nav_forge, Icons.Rounded.AutoAwesome, ScreenBackgroundTarget.FORGE)
+    data object Addons : NavTab("addons", R.string.nav_addons, Icons.Rounded.Extension, ScreenBackgroundTarget.ADDONS)
+    data object Plugins : NavTab("plugins", R.string.nav_plugins, Icons.Rounded.Widgets, ScreenBackgroundTarget.PLUGINS)
+    data object Voice : NavTab("voice", R.string.nav_voice_short, Icons.Rounded.Mic, ScreenBackgroundTarget.VOICE)
+    data object Settings : NavTab("settings", R.string.nav_settings_short, Icons.Rounded.Settings, ScreenBackgroundTarget.SETTINGS)
 }
 
 class MainActivity : AppCompatActivity() {
@@ -148,6 +152,13 @@ class MainActivity : AppCompatActivity() {
             val activeThemeId by viewModel.activeThemeId.collectAsStateWithLifecycle()
             val customThemes by viewModel.customThemes.collectAsStateWithLifecycle()
             val installedPlugins by viewModel.installedPlugins.collectAsStateWithLifecycle()
+            val appearanceProfiles by viewModel.appearanceProfiles.collectAsStateWithLifecycle()
+
+            val activeProfile = remember(appearanceProfiles) {
+                appearanceProfiles.firstOrNull { it.isActive }
+                    ?: appearanceProfiles.firstOrNull()
+                    ?: AppearanceStore.presetMinimal()
+            }
 
             val activeCustomTheme = remember(activeThemeId, customThemes, installedPlugins) {
                 val id = activeThemeId ?: return@remember null
@@ -208,159 +219,168 @@ class MainActivity : AppCompatActivity() {
                     AppThemeMode.LIGHT -> false
                     AppThemeMode.SYSTEM -> isSystemInDarkTheme()
                 }
-                val glassCapsuleShape = remember { RoundedCornerShape(24.dp) }
-                val glassPillShape = remember { RoundedCornerShape(16.dp) }
                 val crashLog by viewModel.lastLaunchError.collectAsStateWithLifecycle()
                 val activeTabIndex = pagerState.currentPage
+                val currentBgTarget = tabs[activeTabIndex].bgTarget
+                val activeBgConfig = remember(activeProfile, currentBgTarget) {
+                    activeProfile.resolveBackground(currentBgTarget)
+                }
+                // Pause main background video while Appearance/HUD editor shows its own video preview
+                val playMainBgVideo = overlayRoute != "appearance" && overlayRoute != "hud_editor"
 
-                Scaffold(
-                    modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
-                    containerColor = MaterialTheme.colorScheme.background,
-                    snackbarHost = { SnackbarHost(snackbarHostState) },
-                    bottomBar = {
-                        if (!isLandscapeOrWide) {
-                            var isScrubbing by remember { mutableStateOf(false) }
-                            var scrubFraction by remember { mutableFloatStateOf(0f) }
-                            var lastScrubIndex by remember { mutableIntStateOf(-1) }
-                            val density = LocalDensity.current
+                Box(modifier = Modifier.fillMaxSize()) {
+                    // Live Custom Image / Media3 Video Background layer across every screen
+                    CustomBackgroundLayer(
+                        config = activeBgConfig,
+                        playVideo = playMainBgVideo,
+                        fallbackColor = MaterialTheme.colorScheme.background
+                    )
 
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(Color.Transparent)
-                                    .navigationBarsPadding()
-                                    .padding(start = 8.dp, end = 8.dp, bottom = 8.dp, top = 4.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                BoxWithConstraints(
+                    Scaffold(
+                        modifier = Modifier.fillMaxSize(),
+                        containerColor = Color.Transparent,
+                        snackbarHost = { SnackbarHost(snackbarHostState) },
+                        bottomBar = {
+                            if (!isLandscapeOrWide) {
+                                var isScrubbing by remember { mutableStateOf(false) }
+                                var scrubFraction by remember { mutableFloatStateOf(0f) }
+                                var lastScrubIndex by remember { mutableIntStateOf(-1) }
+                                val density = LocalDensity.current
+
+                                Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .liquidGlass(
-                                            shape = glassCapsuleShape,
-                                            isDark = isDarkUi,
-                                            accent = MaterialTheme.colorScheme.primary,
-                                            surfaceTint = MaterialTheme.colorScheme.surface,
-                                            elevation = 16.dp,
-                                            alphaBase = if (isDarkUi) 0.78f else 0.86f
+                                        .background(
+                                            MaterialTheme.colorScheme.surface.copy(alpha = if (isDarkUi) 0.88f else 0.92f)
                                         )
-                                        .padding(horizontal = 4.dp, vertical = 5.dp)
+                                        .navigationBarsPadding()
                                 ) {
-                                    val tabWidthDp = maxWidth / tabs.size
-                                    val tabWidthPx = with(density) { tabWidthDp.toPx() }.coerceAtLeast(1f)
-                                    val maxIndexFloat = (tabs.size - 1).toFloat()
-
-                                    val indicatorFraction = if (isScrubbing) {
-                                        scrubFraction
-                                    } else {
-                                        (pagerState.currentPage + pagerState.currentPageOffsetFraction)
-                                            .coerceIn(0f, maxIndexFloat)
-                                    }
-
-                                    // Floating Liquid Glass sliding active indicator (120Hz GPU transform)
-                                    Box(
+                                    HorizontalDivider(
+                                        thickness = 0.6.dp,
+                                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.85f)
+                                    )
+                                    BoxWithConstraints(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(androidx.compose.foundation.layout.IntrinsicSize.Min)
-                                            .pointerInput(tabs.size, tabWidthPx) {
-                                                detectHorizontalDragGestures(
-                                                    onDragStart = { startOffset ->
-                                                        overlayRoute = null
-                                                        isScrubbing = true
-                                                        val frac = (startOffset.x / tabWidthPx - 0.5f).coerceIn(0f, maxIndexFloat)
-                                                        scrubFraction = frac
-                                                        val idx = frac.roundToInt().coerceIn(0, tabs.lastIndex)
-                                                        lastScrubIndex = idx
-                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                        scope.launch { pagerState.scrollToPage(idx) }
-                                                    },
-                                                    onHorizontalDrag = { change, _ ->
-                                                        change.consume()
-                                                        val frac = (change.position.x / tabWidthPx - 0.5f).coerceIn(0f, maxIndexFloat)
-                                                        scrubFraction = frac
-                                                        val idx = frac.roundToInt().coerceIn(0, tabs.lastIndex)
-                                                        if (idx != lastScrubIndex) {
+                                            .padding(horizontal = 2.dp)
+                                    ) {
+                                        val tabWidthDp = maxWidth / tabs.size
+                                        val tabWidthPx = with(density) { tabWidthDp.toPx() }.coerceAtLeast(1f)
+                                        val maxIndexFloat = (tabs.size - 1).toFloat()
+
+                                        val indicatorFraction = if (isScrubbing) {
+                                            scrubFraction
+                                        } else {
+                                            (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                                                .coerceIn(0f, maxIndexFloat)
+                                        }
+
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(IntrinsicSize.Min)
+                                                .pointerInput(tabs.size, tabWidthPx) {
+                                                    detectHorizontalDragGestures(
+                                                        onDragStart = { startOffset ->
+                                                            overlayRoute = null
+                                                            isScrubbing = true
+                                                            val frac = (startOffset.x / tabWidthPx - 0.5f).coerceIn(0f, maxIndexFloat)
+                                                            scrubFraction = frac
+                                                            val idx = frac.roundToInt().coerceIn(0, tabs.lastIndex)
                                                             lastScrubIndex = idx
                                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                             scope.launch { pagerState.scrollToPage(idx) }
+                                                        },
+                                                        onHorizontalDrag = { change, _ ->
+                                                            change.consume()
+                                                            val frac = (change.position.x / tabWidthPx - 0.5f).coerceIn(0f, maxIndexFloat)
+                                                            scrubFraction = frac
+                                                            val idx = frac.roundToInt().coerceIn(0, tabs.lastIndex)
+                                                            if (idx != lastScrubIndex) {
+                                                                lastScrubIndex = idx
+                                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                                scope.launch { pagerState.scrollToPage(idx) }
+                                                            }
+                                                        },
+                                                        onDragEnd = {
+                                                            val idx = scrubFraction.roundToInt().coerceIn(0, tabs.lastIndex)
+                                                            isScrubbing = false
+                                                            lastScrubIndex = -1
+                                                            scope.launch { pagerState.animateScrollToPage(idx) }
+                                                        },
+                                                        onDragCancel = {
+                                                            isScrubbing = false
+                                                            lastScrubIndex = -1
                                                         }
-                                                    },
-                                                    onDragEnd = {
-                                                        val idx = scrubFraction.roundToInt().coerceIn(0, tabs.lastIndex)
-                                                        isScrubbing = false
-                                                        lastScrubIndex = -1
-                                                        scope.launch { pagerState.animateScrollToPage(idx) }
-                                                    },
-                                                    onDragCancel = {
-                                                        isScrubbing = false
-                                                        lastScrubIndex = -1
-                                                    }
+                                                    )
+                                                }
+                                        ) {
+                                            // Crisp minimal 2dp top accent indicator gliding at 120Hz
+                                            if (overlayRoute == null) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .width(tabWidthDp)
+                                                        .height(2.dp)
+                                                        .graphicsLayer {
+                                                            translationX = indicatorFraction * tabWidthPx
+                                                        }
+                                                        .padding(horizontal = 10.dp)
+                                                        .background(
+                                                            MaterialTheme.colorScheme.primary,
+                                                            RoundedCornerShape(bottomStart = 2.dp, bottomEnd = 2.dp)
+                                                        )
                                                 )
                                             }
-                                    ) {
-                                        if (overlayRoute == null) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .width(tabWidthDp)
-                                                    .fillMaxHeight()
-                                                    .graphicsLayer {
-                                                        translationX = indicatorFraction * tabWidthPx
-                                                    }
-                                                    .liquidGlassPill(
-                                                        shape = glassPillShape,
-                                                        isDark = isDarkUi,
-                                                        accent = MaterialTheme.colorScheme.primary
-                                                    )
-                                            )
-                                        }
 
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            val visualSelectedIndex = if (isScrubbing) {
-                                                scrubFraction.roundToInt().coerceIn(0, tabs.lastIndex)
-                                            } else {
-                                                activeTabIndex
-                                            }
-
-                                            tabs.forEachIndexed { idx, tab ->
-                                                val selected = overlayRoute == null && visualSelectedIndex == idx
-                                                val interactionSource = remember(tab.route) { MutableInteractionSource() }
-                                                val tint = if (selected) {
-                                                    MaterialTheme.colorScheme.primary
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                val visualSelectedIndex = if (isScrubbing) {
+                                                    scrubFraction.roundToInt().coerceIn(0, tabs.lastIndex)
                                                 } else {
-                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                    activeTabIndex
                                                 }
-                                                Column(
-                                                    modifier = Modifier
-                                                        .weight(1f)
-                                                        .clickable(
-                                                            interactionSource = interactionSource,
-                                                            indication = null
-                                                        ) { navigateToTab(tab) }
-                                                        .padding(vertical = 6.dp, horizontal = 1.dp),
-                                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                                    verticalArrangement = Arrangement.Center
-                                                ) {
-                                                    Icon(
-                                                        tab.icon,
-                                                        contentDescription = stringResource(tab.labelRes),
-                                                        tint = tint,
-                                                        modifier = Modifier.size(19.dp)
-                                                    )
-                                                    Spacer(Modifier.height(2.dp))
-                                                    Text(
-                                                        text = stringResource(tab.labelRes),
-                                                        fontSize = 9.sp,
-                                                        lineHeight = 11.sp,
-                                                        letterSpacing = (-0.25).sp,
-                                                        maxLines = 1,
-                                                        softWrap = false,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                                        color = tint
-                                                    )
+
+                                                tabs.forEachIndexed { idx, tab ->
+                                                    val selected = overlayRoute == null && visualSelectedIndex == idx
+                                                    val interactionSource = remember(tab.route) { MutableInteractionSource() }
+                                                    val tint = if (selected) {
+                                                        MaterialTheme.colorScheme.primary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                                    }
+                                                    Column(
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .clickable(
+                                                                interactionSource = interactionSource,
+                                                                indication = null
+                                                            ) { navigateToTab(tab) }
+                                                            .padding(vertical = 2.dp),
+                                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                                        verticalArrangement = Arrangement.Center
+                                                    ) {
+                                                        Icon(
+                                                            tab.icon,
+                                                            contentDescription = stringResource(tab.labelRes),
+                                                            tint = tint,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                        Spacer(Modifier.height(2.dp))
+                                                        Text(
+                                                            text = stringResource(tab.labelRes),
+                                                            fontSize = 8.5.sp,
+                                                            lineHeight = 10.sp,
+                                                            letterSpacing = (-0.2).sp,
+                                                            maxLines = 1,
+                                                            softWrap = false,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                                            color = tint
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
@@ -368,139 +388,144 @@ class MainActivity : AppCompatActivity() {
                                 }
                             }
                         }
-                    }
-                ) { padding ->
-                    Row(modifier = Modifier.padding(padding).fillMaxSize()) {
-                        if (isLandscapeOrWide) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxHeight()
-                                    .padding(start = 8.dp, top = 8.dp, bottom = 8.dp, end = 4.dp)
-                                    .liquidGlass(
-                                        shape = glassCapsuleShape,
-                                        isDark = isDarkUi,
-                                        accent = MaterialTheme.colorScheme.primary,
-                                        surfaceTint = MaterialTheme.colorScheme.surface,
-                                        elevation = 12.dp,
-                                        alphaBase = if (isDarkUi) 0.78f else 0.86f
-                                    )
-                            ) {
-                                NavigationRail(
-                                    containerColor = Color.Transparent,
-                                    modifier = Modifier.fillMaxHeight()
+                    ) { padding ->
+                        Row(modifier = Modifier.padding(padding).fillMaxSize()) {
+                            if (isLandscapeOrWide) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxHeight()
+                                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f))
                                 ) {
-                                    tabs.forEachIndexed { idx, tab ->
-                                        val selected = overlayRoute == null && activeTabIndex == idx
-                                        NavigationRailItem(
-                                            selected = selected,
-                                            onClick = { navigateToTab(tab) },
-                                            icon = { Icon(tab.icon, contentDescription = stringResource(tab.labelRes), modifier = Modifier.size(19.dp)) },
-                                            label = {
-                                                Text(
-                                                    stringResource(tab.labelRes),
-                                                    maxLines = 1,
-                                                    fontSize = 9.5.sp,
-                                                    softWrap = false
+                                    NavigationRail(
+                                        containerColor = Color.Transparent,
+                                        modifier = Modifier.fillMaxHeight()
+                                    ) {
+                                        tabs.forEachIndexed { idx, tab ->
+                                            val selected = overlayRoute == null && activeTabIndex == idx
+                                            NavigationRailItem(
+                                                selected = selected,
+                                                onClick = { navigateToTab(tab) },
+                                                icon = { Icon(tab.icon, contentDescription = stringResource(tab.labelRes), modifier = Modifier.size(18.dp)) },
+                                                label = {
+                                                    Text(
+                                                        stringResource(tab.labelRes),
+                                                        maxLines = 1,
+                                                        fontSize = 9.sp,
+                                                        softWrap = false
+                                                    )
+                                                },
+                                                colors = NavigationRailItemDefaults.colors(
+                                                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                                    indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
                                                 )
-                                            },
-                                            colors = NavigationRailItemDefaults.colors(
-                                                selectedIconColor = MaterialTheme.colorScheme.primary,
-                                                selectedTextColor = MaterialTheme.colorScheme.primary,
-                                                indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = if (isDarkUi) 0.24f else 0.16f)
                                             )
+                                        }
+                                    }
+                                }
+                            }
+
+                            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                                // Swipeable 7-tab HorizontalPager
+                                HorizontalPager(
+                                    state = pagerState,
+                                    beyondViewportPageCount = 1,
+                                    userScrollEnabled = overlayRoute == null,
+                                    modifier = Modifier.fillMaxSize()
+                                ) { page ->
+                                    when (tabs[page]) {
+                                        NavTab.Home -> HomeScreen(
+                                            vm = viewModel,
+                                            onNavigateVersions = { navigateToTab(NavTab.Versions) },
+                                            onNavigateServers = { overlayRoute = "servers" },
+                                            onNavigateVoice = { navigateToTab(NavTab.Voice) },
+                                            onNavigateSettings = { navigateToTab(NavTab.Settings) },
+                                            onNavigatePerformance = { overlayRoute = "performance" },
+                                            onNavigateWorlds = { overlayRoute = "worlds" },
+                                            onNavigateScreenshots = { overlayRoute = "screenshots" },
+                                            onNavigateHistory = { overlayRoute = "history" },
+                                            onNavigateControls = { overlayRoute = "controls" },
+                                            onNavigateForge = { navigateToTab(NavTab.Forge) },
+                                            onNavigatePlugins = { navigateToTab(NavTab.Plugins) },
+                                            onNavigateAppearance = { overlayRoute = "appearance" },
+                                            onNavigateHudEditor = { overlayRoute = "hud_editor" }
+                                        )
+                                        NavTab.Versions -> VersionsScreen(
+                                            vm = viewModel,
+                                            onNavigateSettings = { navigateToTab(NavTab.Settings) },
+                                            onNavigateWorlds = { overlayRoute = "worlds" },
+                                            onNavigateHistory = { overlayRoute = "history" }
+                                        )
+                                        NavTab.Forge -> ForgeScreen(vm = viewModel)
+                                        NavTab.Addons -> AddonsScreen(
+                                            vm = viewModel,
+                                            onNavigateForge = { navigateToTab(NavTab.Forge) }
+                                        )
+                                        NavTab.Plugins -> PluginsScreen(
+                                            vm = viewModel,
+                                            onOpenInGameControls = { overlayRoute = "hud_editor" }
+                                        )
+                                        NavTab.Voice -> VoiceAndSocialScreen(vm = viewModel)
+                                        NavTab.Settings -> SettingsScreen(
+                                            vm = viewModel,
+                                            onNavigatePerformance = { overlayRoute = "performance" },
+                                            onNavigateServers = { overlayRoute = "servers" },
+                                            onNavigateScreenshots = { overlayRoute = "screenshots" },
+                                            onNavigateWorlds = { overlayRoute = "worlds" },
+                                            onNavigateHistory = { overlayRoute = "history" },
+                                            onNavigateAppearance = { overlayRoute = "appearance" },
+                                            onNavigateHudEditor = { overlayRoute = "hud_editor" }
                                         )
                                     }
                                 }
-                            }
-                        }
 
-                        Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                            // Swipeable 7-tab HorizontalPager
-                            HorizontalPager(
-                                state = pagerState,
-                                beyondViewportPageCount = 1,
-                                userScrollEnabled = overlayRoute == null,
-                                modifier = Modifier.fillMaxSize()
-                            ) { page ->
-                                when (tabs[page]) {
-                                    NavTab.Home -> HomeScreen(
-                                        vm = viewModel,
-                                        onNavigateVersions = { navigateToTab(NavTab.Versions) },
-                                        onNavigateServers = { overlayRoute = "servers" },
-                                        onNavigateVoice = { navigateToTab(NavTab.Voice) },
-                                        onNavigateSettings = { navigateToTab(NavTab.Settings) },
-                                        onNavigatePerformance = { overlayRoute = "performance" },
-                                        onNavigateWorlds = { overlayRoute = "worlds" },
-                                        onNavigateScreenshots = { overlayRoute = "screenshots" },
-                                        onNavigateHistory = { overlayRoute = "history" },
-                                        onNavigateControls = { overlayRoute = "controls" },
-                                        onNavigateForge = { navigateToTab(NavTab.Forge) },
-                                        onNavigatePlugins = { navigateToTab(NavTab.Plugins) }
-                                    )
-                                    NavTab.Versions -> VersionsScreen(
-                                        vm = viewModel,
-                                        onNavigateSettings = { navigateToTab(NavTab.Settings) },
-                                        onNavigateWorlds = { overlayRoute = "worlds" },
-                                        onNavigateHistory = { overlayRoute = "history" }
-                                    )
-                                    NavTab.Forge -> ForgeScreen(vm = viewModel)
-                                    NavTab.Addons -> AddonsScreen(
-                                        vm = viewModel,
-                                        onNavigateForge = { navigateToTab(NavTab.Forge) }
-                                    )
-                                    NavTab.Plugins -> PluginsScreen(
-                                        vm = viewModel,
-                                        onOpenInGameControls = { overlayRoute = "controls" }
-                                    )
-                                    NavTab.Voice -> VoiceAndSocialScreen(vm = viewModel)
-                                    NavTab.Settings -> SettingsScreen(
-                                        vm = viewModel,
-                                        onNavigatePerformance = { overlayRoute = "performance" },
-                                        onNavigateServers = { overlayRoute = "servers" },
-                                        onNavigateScreenshots = { overlayRoute = "screenshots" },
-                                        onNavigateWorlds = { overlayRoute = "worlds" },
-                                        onNavigateHistory = { overlayRoute = "history" }
-                                    )
-                                }
-                            }
-
-                            // Secondary overlay routes (isolated from pager swipe gestures)
-                            androidx.compose.animation.AnimatedVisibility(
-                                visible = overlayRoute != null,
-                                enter = fadeIn(),
-                                exit = fadeOut()
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(MaterialTheme.colorScheme.background)
+                                // Secondary overlay routes (isolated from pager swipe gestures)
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = overlayRoute != null,
+                                    enter = fadeIn(),
+                                    exit = fadeOut()
                                 ) {
-                                    when (overlayRoute) {
-                                        "controls" -> InGameControlsScreen(vm = viewModel, onBack = { overlayRoute = null })
-                                        "servers" -> Column(modifier = Modifier.fillMaxSize()) {
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                IconButton(onClick = { overlayRoute = null }) {
-                                                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(MaterialTheme.colorScheme.background)
+                                    ) {
+                                        when (overlayRoute) {
+                                            "appearance" -> AppearanceScreen(
+                                                vm = viewModel,
+                                                onBack = { overlayRoute = null },
+                                                onOpenHudEditor = { overlayRoute = "hud_editor" }
+                                            )
+                                            "hud_editor" -> HudEditorScreen(
+                                                vm = viewModel,
+                                                onBack = { overlayRoute = null }
+                                            )
+                                            "controls" -> InGameControlsScreen(vm = viewModel, onBack = { overlayRoute = null })
+                                            "servers" -> Column(modifier = Modifier.fillMaxSize()) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    IconButton(onClick = { overlayRoute = null }) {
+                                                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                                                    }
+                                                    Text(
+                                                        text = stringResource(R.string.nav_servers),
+                                                        style = MaterialTheme.typography.titleMedium,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
                                                 }
-                                                Text(
-                                                    text = stringResource(R.string.nav_servers),
-                                                    style = MaterialTheme.typography.titleMedium,
-                                                    fontWeight = FontWeight.Bold
-                                                )
+                                                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                                    ServersScreen(vm = viewModel)
+                                                }
                                             }
-                                            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                                                ServersScreen(vm = viewModel)
-                                            }
+                                            "performance" -> PerformanceScreen(vm = viewModel, onBack = { overlayRoute = null })
+                                            "worlds" -> WorldsManagerScreen(vm = viewModel, onBack = { overlayRoute = null })
+                                            "screenshots" -> ScreenshotsScreen(vm = viewModel, onBack = { overlayRoute = null })
+                                            "history" -> LaunchHistoryScreen(vm = viewModel, onBack = { overlayRoute = null })
                                         }
-                                        "performance" -> PerformanceScreen(vm = viewModel, onBack = { overlayRoute = null })
-                                        "worlds" -> WorldsManagerScreen(vm = viewModel, onBack = { overlayRoute = null })
-                                        "screenshots" -> ScreenshotsScreen(vm = viewModel, onBack = { overlayRoute = null })
-                                        "history" -> LaunchHistoryScreen(vm = viewModel, onBack = { overlayRoute = null })
                                     }
                                 }
                             }

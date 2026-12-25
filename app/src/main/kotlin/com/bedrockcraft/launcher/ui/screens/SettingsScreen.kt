@@ -63,7 +63,9 @@ fun SettingsScreen(
     onNavigateServers: () -> Unit = {},
     onNavigateScreenshots: () -> Unit = {},
     onNavigateWorlds: () -> Unit = {},
-    onNavigateHistory: () -> Unit = {}
+    onNavigateHistory: () -> Unit = {},
+    onNavigateAppearance: () -> Unit = {},
+    onNavigateHudEditor: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -98,26 +100,32 @@ fun SettingsScreen(
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        modifier = Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Transparent),
+        contentPadding = PaddingValues(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
             Text(
                 stringResource(R.string.settings_title),
                 style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.ExtraBold
+                fontWeight = FontWeight.Bold
             )
         }
 
-        // Quick Tools Hub (Servers, Performance, Worlds, Screenshots, History)
+        // Quick Tools Hub (Appearance, HUD Editor, Servers, Performance, Worlds, Screenshots, History)
         item {
             SettingsCard(stringResource(R.string.section_tools)) {
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    OutlinedButton(onClick = onNavigatePerformance, shape = RoundedCornerShape(12.dp)) {
+                    OutlinedButton(onClick = onNavigateAppearance, shape = RoundedCornerShape(6.dp)) {
+                        Text("Backgrounds / Video")
+                    }
+                    OutlinedButton(onClick = onNavigateHudEditor, shape = RoundedCornerShape(6.dp)) {
+                        Text("HUD Editor")
+                    }
+                    OutlinedButton(onClick = onNavigatePerformance, shape = RoundedCornerShape(6.dp)) {
                         Text(stringResource(R.string.perf_title))
                     }
                     OutlinedButton(onClick = onNavigateServers, shape = RoundedCornerShape(12.dp)) {

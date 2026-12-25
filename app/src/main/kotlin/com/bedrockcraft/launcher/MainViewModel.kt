@@ -164,6 +164,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _activeThemeId = MutableStateFlow<String?>(null)
     val activeThemeId: StateFlow<String?> = _activeThemeId.asStateFlow()
 
+    // Stage 4: Custom Backgrounds, Video Backgrounds, Custom HUD Editor & Appearance Profiles
+    private val _appearanceProfiles = MutableStateFlow<List<com.bedrockcraft.launcher.core.model.AppearanceProfile>>(emptyList())
+    val appearanceProfiles: StateFlow<List<com.bedrockcraft.launcher.core.model.AppearanceProfile>> = _appearanceProfiles.asStateFlow()
+
     val pluginCatalog: List<com.bedrockcraft.launcher.core.model.PluginCatalogItem> =
         com.bedrockcraft.launcher.core.common.PluginStore.builtinCatalog()
 
@@ -828,6 +832,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _installedPlugins.value = com.bedrockcraft.launcher.core.common.PluginStore.loadInstalled(app)
             _customThemes.value = com.bedrockcraft.launcher.core.common.PluginStore.loadCustomThemes(app)
             _activeThemeId.value = com.bedrockcraft.launcher.core.common.PluginStore.readActiveThemeId(app)
+            _appearanceProfiles.value = com.bedrockcraft.launcher.core.common.AppearanceStore.loadAll(app)
 
             // Auto-connect to live GitHub Bedrock releases when cache is missing/stale
             val needsAutoRefresh = !container.forgeCatalogRepository.isCacheFresh() ||
@@ -1167,4 +1172,150 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun exportThemeAsJson(theme: com.bedrockcraft.launcher.core.model.CustomThemeTokens): String =
         com.bedrockcraft.launcher.core.common.PluginStore.exportThemeAsPluginJson(theme)
+
+    // ---- Stage 4: Custom Backgrounds, Video Backgrounds, Custom HUD & Appearance Profiles ----
+    fun activeAppearanceProfile(): com.bedrockcraft.launcher.core.model.AppearanceProfile =
+        _appearanceProfiles.value.firstOrNull { it.isActive }
+            ?: _appearanceProfiles.value.firstOrNull()
+            ?: com.bedrockcraft.launcher.core.common.AppearanceStore.presetMinimal()
+
+    fun saveAppearanceProfile(profile: com.bedrockcraft.launcher.core.model.AppearanceProfile) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            _appearanceProfiles.value = com.bedrockcraft.launcher.core.common.AppearanceStore.saveProfile(app, profile)
+        }
+    }
+
+    fun selectAppearanceProfile(profileId: String) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            _appearanceProfiles.value = com.bedrockcraft.launcher.core.common.AppearanceStore.setActive(app, profileId)
+            val active = _appearanceProfiles.value.firstOrNull { it.isActive }
+            if (active != null) emitMessage("Profile: ${active.name}")
+        }
+    }
+
+    fun createAppearanceProfile(name: String, cloneActive: Boolean = true) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val base = if (cloneActive) activeAppearanceProfile() else com.bedrockcraft.launcher.core.common.AppearanceStore.presetMinimal()
+            _appearanceProfiles.value = com.bedrockcraft.launcher.core.common.AppearanceStore.createProfile(app, name, base)
+            emitMessage("Created profile: $name")
+        }
+    }
+
+    fun renameAppearanceProfile(profileId: String, newName: String) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            _appearanceProfiles.value = com.bedrockcraft.launcher.core.common.AppearanceStore.renameProfile(app, profileId, newName)
+        }
+    }
+
+    fun deleteAppearanceProfile(profileId: String) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            _appearanceProfiles.value = com.bedrockcraft.launcher.core.common.AppearanceStore.deleteProfile(app, profileId)
+        }
+    }
+
+    fun exportAppearanceProfile(profile: com.bedrockcraft.launcher.core.model.AppearanceProfile, uri: Uri) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            com.bedrockcraft.launcher.core.common.AppearanceStore.exportProfileToUri(app, profile, uri)
+                .onSuccess { emitMessage("Profile exported") }
+                .onFailure { emitMessage("Export failed: ${it.localizedMessage}") }
+        }
+    }
+
+    fun importAppearanceProfile(uri: Uri) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            com.bedrockcraft.launcher.core.common.AppearanceStore.importProfileFromUri(app, uri)
+                .onSuccess {
+                    _appearanceProfiles.value = com.bedrockcraft.launcher.core.common.AppearanceStore.loadAll(app)
+                    emitMessage("Imported profile: ${it.name}")
+                }
+                .onFailure { emitMessage("Import failed: ${it.localizedMessage}") }
+        }
+    }
+
+    fun importBackgroundImage(
+        uri: Uri,
+        target: com.bedrockcraft.launcher.core.model.ScreenBackgroundTarget
+    ) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            com.bedrockcraft.launcher.core.common.AppearanceStore.importImage(app, uri)
+                .onSuccess { media ->
+                    val current = activeAppearanceProfile()
+                    val existing = if (target == com.bedrockcraft.launcher.core.model.ScreenBackgroundTarget.GLOBAL) {
+                        current.globalBackground
+                    } else {
+                        current.screenBackgrounds[target.key] ?: current.globalBackground
+                    }
+                    val updatedBg = com.bedrockcraft.launcher.core.common.AppearanceStore.makeBackgroundFromImage(media, existing)
+                    val updated = if (target == com.bedrockcraft.launcher.core.model.ScreenBackgroundTarget.GLOBAL) {
+                        current.copy(globalBackground = updatedBg)
+                    } else {
+                        current.copy(screenBackgrounds = current.screenBackgrounds + (target.key to updatedBg))
+                    }
+                    _appearanceProfiles.value = com.bedrockcraft.launcher.core.common.AppearanceStore.saveProfile(app, updated)
+                    emitMessage("Image applied (${target.label})")
+                }
+                .onFailure { emitMessage(it.localizedMessage ?: "Image import failed") }
+        }
+    }
+
+    fun importBackgroundVideo(
+        uri: Uri,
+        target: com.bedrockcraft.launcher.core.model.ScreenBackgroundTarget
+    ) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            com.bedrockcraft.launcher.core.common.AppearanceStore.importVideo(app, uri)
+                .onSuccess { media ->
+                    val current = activeAppearanceProfile()
+                    val existing = if (target == com.bedrockcraft.launcher.core.model.ScreenBackgroundTarget.GLOBAL) {
+                        current.globalBackground
+                    } else {
+                        current.screenBackgrounds[target.key] ?: current.globalBackground
+                    }
+                    val updatedBg = com.bedrockcraft.launcher.core.common.AppearanceStore.makeBackgroundFromVideo(media, existing)
+                    val updated = if (target == com.bedrockcraft.launcher.core.model.ScreenBackgroundTarget.GLOBAL) {
+                        current.copy(globalBackground = updatedBg)
+                    } else {
+                        current.copy(screenBackgrounds = current.screenBackgrounds + (target.key to updatedBg))
+                    }
+                    _appearanceProfiles.value = com.bedrockcraft.launcher.core.common.AppearanceStore.saveProfile(app, updated)
+                    emitMessage("Video applied (${target.label}, ${media.durationMs / 1000}s)")
+                }
+                .onFailure { emitMessage(it.localizedMessage ?: "Video import failed") }
+        }
+    }
+
+    fun importHudWidgetMedia(
+        widgetId: String,
+        uri: Uri,
+        isVideo: Boolean
+    ) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val res = if (isVideo) {
+                com.bedrockcraft.launcher.core.common.AppearanceStore.importVideo(app, uri)
+            } else {
+                com.bedrockcraft.launcher.core.common.AppearanceStore.importImage(app, uri)
+            }
+            res.onSuccess { media ->
+                val current = activeAppearanceProfile()
+                val newWidgets = current.hudWidgets.map { w ->
+                    if (w.id == widgetId) {
+                        w.copy(
+                            mediaPath = media.localPath,
+                            mediaDurationMs = media.durationMs,
+                            mediaStartMs = 0L,
+                            mediaEndMs = media.durationMs,
+                            mediaPlaying = true
+                        )
+                    } else w
+                }
+                _appearanceProfiles.value = com.bedrockcraft.launcher.core.common.AppearanceStore.saveProfile(
+                    app,
+                    current.copy(hudWidgets = newWidgets)
+                )
+                emitMessage(if (isVideo) "HUD video imported" else "HUD image imported")
+            }.onFailure {
+                emitMessage(it.localizedMessage ?: "Media import failed")
+            }
+        }
+    }
 }

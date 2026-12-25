@@ -154,10 +154,20 @@ class MinecraftHostActivity : MainActivity() {
         CrashLogStore.clearStep(applicationContext)
     }
 
+    override fun onPause() {
+        inGameMenuLayer?.onPause()
+        super.onPause()
+    }
+
     override fun onDestroy() {
         inGameMenuLayer?.detach()
         inGameMenuLayer = null
         super.onDestroy()
+    }
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        inGameMenuLayer?.onGameTouchEvent(ev)
+        return super.dispatchTouchEvent(ev)
     }
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {

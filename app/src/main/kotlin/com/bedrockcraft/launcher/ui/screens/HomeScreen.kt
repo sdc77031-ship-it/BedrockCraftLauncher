@@ -101,7 +101,9 @@ fun HomeScreen(
     onNavigateHistory: () -> Unit,
     onNavigateControls: () -> Unit = {},
     onNavigateForge: () -> Unit = {},
-    onNavigatePlugins: () -> Unit = {}
+    onNavigatePlugins: () -> Unit = {},
+    onNavigateAppearance: () -> Unit = {},
+    onNavigateHudEditor: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -150,11 +152,11 @@ fun HomeScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .background(androidx.compose.ui.graphics.Color.Transparent),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Clean compact header
+        // Slim minimal gaming header
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -165,25 +167,25 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(6.dp))
                         .clickable { showProfileDialog = true }
                         .padding(vertical = 2.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(6.dp))
                             .background(MaterialTheme.colorScheme.surfaceVariant),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = profile.displayName.take(1).uppercase(),
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(8.dp))
                     Column {
                         Text(
                             text = profile.displayName,
@@ -206,15 +208,29 @@ fun HomeScreen(
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { showNotifDialog = true }) {
+                    IconButton(onClick = onNavigateAppearance, modifier = Modifier.size(34.dp)) {
+                        Icon(
+                            Icons.Rounded.PhotoLibrary,
+                            contentDescription = "Appearance & Backgrounds",
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                    IconButton(onClick = onNavigateHudEditor, modifier = Modifier.size(34.dp)) {
+                        Icon(
+                            Icons.Rounded.Edit,
+                            contentDescription = "Custom HUD Editor",
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    IconButton(onClick = { showNotifDialog = true }, modifier = Modifier.size(34.dp)) {
                         BadgedBox(badge = {
                             if (unreadCount > 0) Badge { Text("$unreadCount") }
                         }) {
-                            Icon(Icons.Rounded.Notifications, contentDescription = stringResource(R.string.notifications))
+                            Icon(Icons.Rounded.Notifications, contentDescription = stringResource(R.string.notifications), modifier = Modifier.size(19.dp))
                         }
                     }
-                    IconButton(onClick = onNavigateSettings) {
-                        Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.quick_settings))
+                    IconButton(onClick = onNavigateSettings, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.quick_settings), modifier = Modifier.size(19.dp))
                     }
                 }
             }
@@ -223,20 +239,20 @@ fun HomeScreen(
         // Declarative UI plugin banners (honoring HOME_WIDGET permission)
         if (pluginBanners.isNotEmpty()) {
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     pluginBanners.forEach { text ->
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
                             border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
                         ) {
                             Text(
                                 text = text,
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                             )
                         }
                     }
@@ -244,21 +260,20 @@ fun HomeScreen(
             }
         }
 
-        // Authentic flat game launch card (Prism/Modrinth feel, no glowing borders or puffy pills)
+        // Compact minimal game launch block
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline)
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline)
             ) {
                 Column {
-                    // Clean cropped cover banner
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(168.dp)
-                            .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
+                            .height(136.dp)
+                            .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
                     ) {
                         AsyncImage(
                             model = R.drawable.mc_hero_cover,

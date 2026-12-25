@@ -27,32 +27,32 @@ object BedrockColors {
     val Warning = Color(0xFFE0A43B)
     val Info = Color(0xFF5CA8DC)
 
-    // Authentic neutral charcoal / graphite palette (Prism / Modrinth feel)
-    val DarkBg = Color(0xFF101214)
-    val DarkSurface = Color(0xFF171A1E)
-    val DarkSurfaceHigh = Color(0xFF20242A)
-    val DarkSurfaceElevated = Color(0xFF262B33)
-    val DarkOutline = Color(0xFF2C323B)
-    val DarkText = Color(0xFFF1F3F5)
-    val DarkTextMuted = Color(0xFF949CA8)
+    // Authentic deep matte obsidian gaming palette (Prism / Steam / LeviLauncher feel)
+    val DarkBg = Color(0xFF0B0D10)
+    val DarkSurface = Color(0xFF12151A)
+    val DarkSurfaceHigh = Color(0xFF1A1E25)
+    val DarkSurfaceElevated = Color(0xFF21262F)
+    val DarkOutline = Color(0xFF232830)
+    val DarkText = Color(0xFFECEFF4)
+    val DarkTextMuted = Color(0xFF8B949E)
 
     // Clean light palette
-    val LightBg = Color(0xFFF4F5F7)
+    val LightBg = Color(0xFFF2F4F7)
     val LightSurface = Color(0xFFFFFFFF)
-    val LightSurfaceHigh = Color(0xFFEBEEF1)
-    val LightOutline = Color(0xFFD5DAE0)
+    val LightSurfaceHigh = Color(0xFFE9ECEF)
+    val LightOutline = Color(0xFFD0D7DE)
     val LightText = Color(0xFF14171A)
-    val LightTextMuted = Color(0xFF5B6470)
+    val LightTextMuted = Color(0xFF57606A)
 }
 
 private val DarkScheme = darkColorScheme(
     primary = BedrockColors.EmeraldBright,
-    onPrimary = Color(0xFF071F10),
-    primaryContainer = Color(0xFF1A3324),
+    onPrimary = Color(0xFF061B0E),
+    primaryContainer = Color(0xFF14281D),
     onPrimaryContainer = Color(0xFFBFEFD1),
     secondary = BedrockColors.Teal,
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFF1D2D2E),
+    secondaryContainer = Color(0xFF162426),
     onSecondaryContainer = Color(0xFFB2DFDB),
     tertiary = Color(0xFFCBD5DF),
     background = BedrockColors.DarkBg,
@@ -62,7 +62,7 @@ private val DarkScheme = darkColorScheme(
     surfaceVariant = BedrockColors.DarkSurfaceHigh,
     onSurfaceVariant = BedrockColors.DarkTextMuted,
     outline = BedrockColors.DarkOutline,
-    outlineVariant = Color(0xFF22272E),
+    outlineVariant = Color(0xFF1B1F26),
     error = BedrockColors.Danger
 )
 
@@ -88,43 +88,43 @@ private val LightScheme = lightColorScheme(
 )
 
 private val BedrockShapes = Shapes(
-    small = RoundedCornerShape(6.dp),
-    medium = RoundedCornerShape(10.dp),
-    large = RoundedCornerShape(14.dp),
-    extraLarge = RoundedCornerShape(18.dp)
+    small = RoundedCornerShape(4.dp),
+    medium = RoundedCornerShape(6.dp),
+    large = RoundedCornerShape(8.dp),
+    extraLarge = RoundedCornerShape(10.dp)
 )
 
 private val BedrockTypography = Typography(
     headlineSmall = TextStyle(
-        fontSize = 22.sp,
-        lineHeight = 28.sp,
+        fontSize = 18.sp,
+        lineHeight = 23.sp,
         fontWeight = FontWeight.Bold,
-        letterSpacing = (-0.3).sp
+        letterSpacing = (-0.25).sp
     ),
     titleLarge = TextStyle(
-        fontSize = 18.sp,
-        lineHeight = 24.sp,
+        fontSize = 16.sp,
+        lineHeight = 21.sp,
         fontWeight = FontWeight.Bold,
         letterSpacing = (-0.1).sp
     ),
     titleMedium = TextStyle(
-        fontSize = 15.sp,
-        lineHeight = 20.sp,
-        fontWeight = FontWeight.SemiBold
-    ),
-    titleSmall = TextStyle(
         fontSize = 14.sp,
         lineHeight = 19.sp,
         fontWeight = FontWeight.SemiBold
     ),
-    labelLarge = TextStyle(
+    titleSmall = TextStyle(
         fontSize = 13.sp,
-        lineHeight = 18.sp,
+        lineHeight = 17.sp,
+        fontWeight = FontWeight.SemiBold
+    ),
+    labelLarge = TextStyle(
+        fontSize = 12.5.sp,
+        lineHeight = 16.sp,
         fontWeight = FontWeight.Medium
     ),
     labelSmall = TextStyle(
-        fontSize = 11.sp,
-        lineHeight = 14.sp,
+        fontSize = 10.5.sp,
+        lineHeight = 13.sp,
         fontWeight = FontWeight.Normal
     )
 )
