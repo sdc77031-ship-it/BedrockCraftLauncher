@@ -60,6 +60,7 @@
                 <data android:scheme="content" android:mimeType="*/*" android:pathPattern=".*\\.mcpack" />
                 <data android:scheme="content" android:mimeType="*/*" android:pathPattern=".*\\.mcworld" />
                 <data android:scheme="content" android:mimeType="*/*" android:pathPattern=".*\\.mcmodpack" />
+                <data android:scheme="content" android:mimeType="*/*" android:pathPattern=".*\\.cornplug" />
                 <data android:scheme="content" android:mimeType="*/*" android:pathPattern=".*\\.apk" />
                 <data android:scheme="content" android:mimeType="*/*" android:pathPattern=".*\\.apks" />
                 <data android:scheme="content" android:mimeType="*/*" android:pathPattern=".*\\.apkm" />

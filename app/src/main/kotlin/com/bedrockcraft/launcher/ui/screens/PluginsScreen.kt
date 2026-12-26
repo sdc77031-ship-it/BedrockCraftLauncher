@@ -238,7 +238,7 @@ private fun InstalledPluginsTab(
     if (installed.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
             Text(
-                "No launcher plugins installed yet. Open the Catalog tab or Import a .bclplugin.json file.",
+                "No launcher plugins installed yet. Open the Catalog tab or Import a .cornplug file.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium
             )
@@ -521,26 +521,26 @@ private fun PluginSdkTab(onCopySample: (String) -> Unit) {
     val sampleJson = remember {
         """
         {
-          "id": "community.helper.demo",
-          "name": "Demo Widget & Menu",
+          "id": "corn.sample.welcome",
+          "name": "Corn Sample Plugin",
           "version": "1.0.0",
           "apiVersion": 1,
-          "author": "Developer",
-          "description": "Adds a Home shortcut widget and In-Game Menu action.",
+          "author": "SeamedCorn17140",
+          "description": "Adds a Home shortcut widget, theme, and In-Game Menu actions.",
           "type": "WIDGET",
-          "permissions": ["HOME_WIDGET", "QUICK_MENU"],
-          "iconHex": "#2EC46A",
+          "permissions": ["HOME_WIDGET", "QUICK_MENU", "THEME_OVERRIDE"],
+          "iconHex": "#E0A43B",
           "extraWidgets": [
             {
-              "id": "w1",
-              "title": "Quick Forge",
+              "id": "w_corn_forge",
+              "title": "Forge & Аддоны",
               "body": "Open Bedrock add-ons catalog.",
-              "accentHex": "#2EC46A",
+              "accentHex": "#E0A43B",
               "targetRoute": "forge"
             }
           ],
           "quickMenuActions": [
-            { "id": "a1", "label": "Reset CPS", "action": "reset_cps" }
+            { "id": "qa_corn_cps", "label": "Reset CPS", "action": "reset_cps" }
           ]
         }
         """.trimIndent()
@@ -560,8 +560,8 @@ private fun PluginSdkTab(onCopySample: (String) -> Unit) {
                         Icon(Icons.Rounded.Code, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Text("Plugin SDK • API v$SUPPORTED_PLUGIN_API_VERSION", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     }
-                    Text("• Declarative JSON only — zero arbitrary DEX/native code execution.", style = MaterialTheme.typography.bodySmall)
-                    Text("• Full documentation saved in repository: docs/PLUGIN_SDK.md", style = MaterialTheme.typography.bodySmall)
+                    Text("• Format: .cornplug (declarative JSON, zero arbitrary DEX/native code).", style = MaterialTheme.typography.bodySmall)
+                    Text("• Sample file: samples/corn_demo.cornplug", style = MaterialTheme.typography.bodySmall)
                     Text("• Types: UI, THEME, MENU, UTILITY, INTEGRATION, WIDGET", style = MaterialTheme.typography.bodySmall)
                     Text("• Local imports start disabled until permissions are granted.", style = MaterialTheme.typography.bodySmall)
                 }
@@ -575,7 +575,7 @@ private fun PluginSdkTab(onCopySample: (String) -> Unit) {
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Sample .bclplugin.json", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        Text("Sample .cornplug", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                         OutlinedButton(onClick = { onCopySample(sampleJson) }) {
                             Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(4.dp))

@@ -662,7 +662,7 @@ class MainActivity : AppCompatActivity() {
             }
             val path = uri.toString().lowercase()
             val mime = intent.type?.lowercase().orEmpty()
-            val isPlugin = path.endsWith(".bclplugin.json") || path.endsWith(".bclplugin")
+            val isPlugin = path.endsWith(".cornplug") || path.endsWith(".bclplugin.json") || path.endsWith(".bclplugin")
             val isModpack = path.endsWith(".mcmodpack")
             val isAddon = path.endsWith(".mcaddon") || path.endsWith(".mcpack") || path.endsWith(".mcworld")
             val isApkBundle = mime == "application/vnd.android.package-archive" ||

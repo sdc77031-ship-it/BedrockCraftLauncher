@@ -286,7 +286,7 @@ object PluginStore {
             String(bytes, StandardCharsets.UTF_8)
         } ?: throw IllegalStateException("Cannot read selected plugin file")
         val trimmed = raw.trimStart('\uFEFF').trim()
-        require(trimmed.startsWith("{")) { "Only declarative JSON plugin manifests (.bclplugin.json / .json) are accepted" }
+        require(trimmed.startsWith("{")) { "Only declarative JSON plugin manifests (.cornplug / .bclplugin.json / .json) are accepted" }
         val parsed = gson.fromJson(trimmed, PluginManifest::class.java)
             ?: throw IllegalArgumentException("Malformed plugin JSON")
         val valid = validateManifest(parsed).getOrThrow()
