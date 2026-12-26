@@ -7,6 +7,7 @@ import android.provider.OpenableColumns
 import com.bedrockcraft.launcher.core.model.AppearanceProfile
 import com.bedrockcraft.launcher.core.model.BackgroundConfig
 import com.bedrockcraft.launcher.core.model.BackgroundMediaType
+import com.bedrockcraft.launcher.core.model.BackgroundScaleMode
 import com.bedrockcraft.launcher.core.model.GameControlsConfig
 import com.bedrockcraft.launcher.core.model.HudFontFamily
 import com.bedrockcraft.launcher.core.model.HudShapeType
@@ -216,6 +217,120 @@ object AppearanceStore {
         }
     }
 
+    private fun sanitizeBackground(raw: BackgroundConfig?): BackgroundConfig {
+        if (raw == null) return BackgroundConfig()
+        val type: BackgroundMediaType? = raw.type
+        val scaleMode: BackgroundScaleMode? = raw.mediaScaleModeSafe()
+        val origName: String? = raw.originalName
+        return BackgroundConfig(
+            type = type ?: BackgroundMediaType.NONE,
+            localPath = raw.localPath,
+            originalName = origName.orEmpty(),
+            fileSizeBytes = raw.fileSizeBytes.coerceAtLeast(0L),
+            scaleMode = scaleMode ?: BackgroundScaleMode.CROP,
+            zoom = (if (raw.zoom <= 0f) 1.0f else raw.zoom).coerceIn(0.5f, 4.0f),
+            panX = raw.panX,
+            panY = raw.panY,
+            dimAlpha = raw.dimAlpha.coerceIn(0f, 1f),
+            blurRadiusDp = raw.blurRadiusDp.coerceIn(0f, 40f),
+            opacity = (if (raw.opacity <= 0f && raw.type == BackgroundMediaType.NONE) 1.0f else raw.opacity).coerceIn(0f, 1f),
+            brightness = (if (raw.brightness <= 0f) 1.0f else raw.brightness).coerceIn(0.2f, 2.0f),
+            videoEnabled = raw.videoEnabled,
+            videoMuted = raw.videoMuted,
+            videoLoop = raw.videoLoop,
+            videoStartMs = raw.videoStartMs.coerceAtLeast(0L),
+            videoEndMs = raw.videoEndMs.coerceAtLeast(0L),
+            videoDurationMs = raw.videoDurationMs.coerceAtLeast(0L)
+        )
+    }
+
+    @Suppress("USELESS_CAST")
+    private fun BackgroundConfig.mediaScaleModeSafe(): BackgroundScaleMode? = this.scaleMode as BackgroundScaleMode?
+
+    @Suppress("USELESS_ELVIS", "SENSELESS_COMPARISON")
+    fun sanitizeWidget(raw: HudWidgetConfig): HudWidgetConfig {
+        val safeType = (raw.type as HudWidgetType?) ?: HudWidgetType.CUSTOM_TEXT
+        val safeId = (raw.id as String?)?.takeIf { it.isNotBlank() }
+            ?: "hud_${safeType.name.lowercase()}_${UUID.randomUUID().toString().take(6)}"
+        val safeLabel = (raw.label as String?)?.takeIf { it.isNotBlank() } ?: safeType.label
+        val safeTextColor = (raw.textColorHex as String?)?.takeIf { it.isNotBlank() } ?: "#F1F5F9"
+        val safeBgColor = (raw.bgColorHex as String?)?.takeIf { it.isNotBlank() } ?: "#10141A"
+        val safeBorderColor = (raw.borderColorHex as String?)?.takeIf { it.isNotBlank() } ?: "#2EC46A"
+        val safeFont = (raw.fontFamily as HudFontFamily?) ?: HudFontFamily.MONOSPACE
+        val safeCustomText = (raw.customText as String?) ?: "Кукурузный Лаунчер"
+        val safeShape = (raw.shapeType as HudShapeType?) ?: HudShapeType.ROUNDED_RECT
+        val safeScaleMode = (raw.mediaScaleMode as BackgroundScaleMode?) ?: BackgroundScaleMode.CROP
+        return HudWidgetConfig(
+            id = safeId,
+            type = safeType,
+            label = safeLabel,
+            enabled = raw.enabled,
+            xFraction = raw.xFraction.coerceIn(0f, 1f),
+            yFraction = raw.yFraction.coerceIn(0f, 1f),
+            widthDp = (if (raw.widthDp <= 0) 92 else raw.widthDp).coerceIn(16, 480),
+            heightDp = (if (raw.heightDp <= 0) 34 else raw.heightDp).coerceIn(12, 360),
+            scale = (if (raw.scale <= 0f) 1.0f else raw.scale).coerceIn(0.4f, 3.0f),
+            rotationDeg = raw.rotationDeg,
+            opacity = (if (raw.opacity <= 0f) 0.90f else raw.opacity).coerceIn(0.1f, 1.0f),
+            textColorHex = safeTextColor,
+            bgColorHex = safeBgColor,
+            bgAlpha = raw.bgAlpha.coerceIn(0f, 1f),
+            borderColorHex = safeBorderColor,
+            borderWidthDp = raw.borderWidthDp.coerceIn(0f, 8f),
+            cornerRadiusDp = raw.cornerRadiusDp.coerceIn(0, 48),
+            paddingDp = raw.paddingDp.coerceIn(0, 24),
+            fontFamily = safeFont,
+            textSizeSp = (if (raw.textSizeSp <= 0f) 12f else raw.textSizeSp).coerceIn(7f, 36f),
+            customText = safeCustomText,
+            shapeType = safeShape,
+            mediaPath = raw.mediaPath,
+            mediaScaleMode = safeScaleMode,
+            mediaZoom = (if (raw.mediaZoom <= 0f) 1.0f else raw.mediaZoom).coerceIn(1.0f, 3.0f),
+            mediaPanX = raw.mediaPanX,
+            mediaPanY = raw.mediaPanY,
+            mediaLoop = raw.mediaLoop,
+            mediaMuted = raw.mediaMuted,
+            mediaVolume = (if (raw.mediaVolume <= 0f && !raw.mediaMuted) 1.0f else raw.mediaVolume).coerceIn(0f, 1f),
+            mediaAutoPlay = raw.mediaAutoPlay,
+            mediaPlaying = raw.mediaPlaying,
+            mediaStartMs = raw.mediaStartMs.coerceAtLeast(0L),
+            mediaEndMs = raw.mediaEndMs.coerceAtLeast(0L),
+            mediaDurationMs = raw.mediaDurationMs.coerceAtLeast(0L),
+            locked = raw.locked
+        )
+    }
+
+    @Suppress("USELESS_ELVIS", "SENSELESS_COMPARISON")
+    fun sanitizeProfile(raw: AppearanceProfile): AppearanceProfile {
+        val safeFormat = (raw.format as String?)?.takeIf { it.isNotBlank() } ?: "bcl_hud_profile_v1"
+        val safeId = (raw.id as String?)?.takeIf { it.isNotBlank() } ?: "profile_${UUID.randomUUID().toString().take(8)}"
+        val safeName = (raw.name as String?)?.takeIf { it.isNotBlank() } ?: "Custom"
+        val safeGlobalBg = sanitizeBackground(raw.globalBackground as BackgroundConfig?)
+        val safeScreenBgs = (raw.screenBackgrounds as Map<String, BackgroundConfig>?)
+            ?.mapValues { (_, v) -> sanitizeBackground(v) }
+            ?: emptyMap()
+        val safeWidgets = (raw.hudWidgets as List<HudWidgetConfig>?)
+            ?.filterNotNull()
+            ?.map { sanitizeWidget(it) }
+            ?: emptyList()
+        val safeControls = raw.virtualControls?.let { GameControlsStore.sanitize(it) }
+        return AppearanceProfile(
+            format = safeFormat,
+            id = safeId,
+            name = safeName,
+            isActive = raw.isActive,
+            updatedAt = if (raw.updatedAt <= 0L) System.currentTimeMillis() else raw.updatedAt,
+            globalBackground = safeGlobalBg,
+            screenBackgrounds = safeScreenBgs,
+            hudWidgets = safeWidgets,
+            virtualControls = safeControls,
+            showGrid = raw.showGrid,
+            snapToGrid = raw.snapToGrid,
+            gridSizeDp = (if (raw.gridSizeDp <= 0) 16 else raw.gridSizeDp).coerceIn(4, 64),
+            showInGameHud = raw.showInGameHud
+        )
+    }
+
     fun loadAll(context: Context): List<AppearanceProfile> {
         val file = storeFile(context)
         if (!file.exists()) {
@@ -226,6 +341,8 @@ object AppearanceStore {
         val parsed = runCatching {
             val type = object : TypeToken<List<AppearanceProfile>>() {}.type
             gson.fromJson<List<AppearanceProfile>>(file.readText(StandardCharsets.UTF_8), type)
+                ?.filterNotNull()
+                ?.map { sanitizeProfile(it) }
         }.getOrNull()
         return if (parsed.isNullOrEmpty()) {
             val defaults = defaultProfiles()
@@ -338,8 +455,9 @@ object AppearanceStore {
         val input = context.contentResolver.openInputStream(uri)
             ?: throw IllegalStateException("Unable to open profile file")
         val text = input.use { it.readBytes().toString(StandardCharsets.UTF_8) }
-        val parsed = gson.fromJson(text, AppearanceProfile::class.java)
+        val rawParsed = gson.fromJson(text, AppearanceProfile::class.java)
             ?: throw IllegalArgumentException("Invalid appearance profile JSON")
+        val parsed = sanitizeProfile(rawParsed)
         val imported = parsed.copy(
             id = "imported_${UUID.randomUUID().toString().take(8)}",
             isActive = true,

@@ -260,34 +260,55 @@ object GameControlsStore {
         return clean
     }
 
-    fun sanitize(config: GameControlsConfig): GameControlsConfig =
-        config.copy(
-            buttons = config.buttons.take(MAX_BUTTONS).map { b ->
-                val resolvedBehavior = b.resolvedBehavior()
-                b.copy(
-                    id = b.id.ifBlank { "btn_${b.keyCode}" },
-                    label = b.label.trim().take(12).ifBlank { "KEY" },
+    @Suppress("USELESS_ELVIS", "SENSELESS_COMPARISON")
+    fun sanitize(config: GameControlsConfig): GameControlsConfig {
+        val rawButtons = (config.buttons as List<VirtualKeyButton>?) ?: emptyList()
+        return GameControlsConfig(
+            enabled = config.enabled,
+            editModeLocked = config.editModeLocked,
+            unbufferedTouchEnabled = config.unbufferedTouchEnabled,
+            buttons = rawButtons.filterNotNull().take(MAX_BUTTONS).map { b ->
+                val resolvedBehavior = (b.behavior as KeyBehavior?)
+                    ?: if (b.toggleMode) KeyBehavior.TOGGLE else KeyBehavior.HOLD
+                val rawId = b.id as String?
+                val rawLabel = b.label as String?
+                val rawTextColor = b.textColorHex as String?
+                val rawBgColor = b.bgColorHex as String?
+                val rawBorderColor = b.borderColorHex as String?
+                val rawTextAlign = b.textAlign as String?
+                val rawIconName = b.iconName as String?
+                val rawCombos = b.comboKeyCodes as List<Int>?
+                VirtualKeyButton(
+                    id = if (rawId.isNullOrBlank()) "btn_${b.keyCode}" else rawId,
+                    label = if (rawLabel.isNullOrBlank()) "KEY" else rawLabel.trim().take(12).ifBlank { "KEY" },
+                    keyCode = b.keyCode,
                     xFraction = b.xFraction.coerceIn(0f, 1f),
                     yFraction = b.yFraction.coerceIn(0f, 1f),
                     widthDp = b.widthDp.coerceIn(28, 160),
                     heightDp = b.heightDp.coerceIn(26, 120),
                     scale = (if (b.scale <= 0f) 1f else b.scale).coerceIn(0.5f, 2.2f),
                     opacity = b.opacity.coerceIn(0.12f, 1.0f),
-                    behavior = resolvedBehavior,
                     toggleMode = resolvedBehavior == KeyBehavior.TOGGLE,
+                    behavior = resolvedBehavior,
                     repeatIntervalMs = b.repeatIntervalMs.coerceIn(30, 1000),
+                    visible = b.visible,
+                    locked = b.locked,
+                    isHideHudAction = b.isHideHudAction,
+                    textColorHex = if (rawTextColor.isNullOrBlank()) "#F2F2F4" else rawTextColor,
+                    bgColorHex = if (rawBgColor.isNullOrBlank()) "#18181C" else rawBgColor,
+                    borderColorHex = if (rawBorderColor.isNullOrBlank()) "#A0A0AC" else rawBorderColor,
                     borderWidthDp = b.borderWidthDp.coerceIn(0f, 6f),
                     cornerRadiusDp = b.cornerRadiusDp.coerceIn(0, 36),
                     textSizeSp = (if (b.textSizeSp <= 0f) 10.5f else b.textSizeSp).coerceIn(7f, 24f),
-                    textColorHex = b.textColorHex.ifBlank { "#F2F2F4" },
-                    bgColorHex = b.bgColorHex.ifBlank { "#18181C" },
-                    borderColorHex = b.borderColorHex.ifBlank { "#A0A0AC" },
-                    textAlign = b.textAlign.ifBlank { "CENTER" },
-                    iconName = b.iconName.orEmpty(),
-                    comboKeyCodes = (b.comboKeyCodes ?: emptyList()).distinct().take(4)
+                    showText = b.showText,
+                    textAlign = if (rawTextAlign.isNullOrBlank()) "CENTER" else rawTextAlign,
+                    iconName = rawIconName.orEmpty(),
+                    comboKeyCodes = rawCombos?.distinct()?.take(4) ?: emptyList()
                 )
-            }
+            },
+            updatedAt = if (config.updatedAt <= 0L) System.currentTimeMillis() else config.updatedAt
         )
+    }
 
     fun encodeJson(config: GameControlsConfig): String = gson.toJson(sanitize(config))
     fun decodeJson(raw: String): GameControlsConfig = sanitize(gson.fromJson(raw, GameControlsConfig::class.java))
