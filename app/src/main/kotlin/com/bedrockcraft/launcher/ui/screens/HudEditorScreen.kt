@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -28,14 +27,21 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Redo
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -44,18 +50,23 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RangeSlider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -85,21 +96,23 @@ import com.bedrockcraft.launcher.ui.components.ClientButtonStyle
 import com.bedrockcraft.launcher.ui.components.ClientIconButton
 import com.bedrockcraft.launcher.ui.components.ClientTabItem
 import com.bedrockcraft.launcher.ui.components.Media3VideoSurface
+import com.bedrockcraft.launcher.ui.components.VisualColorPicker
 import com.bedrockcraft.launcher.ui.components.toContentScale
 import com.bedrockcraft.launcher.ui.theme.BedrockColors
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private val HUD_PRESET_PLACEHOLDER = Unit
-
 /**
- * Desktop-style Custom HUD Workbench:
- * - Wide/landscape: Left Layers panel | Center 16:9 canvas (grid/snap/guides) | Right Inspector
- * - Portrait: Top toolbar | 16:9 canvas | Tabbed Layers / Transform / Style workbench
+ * Full Custom HUD Workbench:
+ * - Free X/Y placement anywhere on screen, grid, guides, edge snap, center buttons, preview zoom.
+ * - Undo / Redo history, Save / Cancel draft, Edit / Preview toggle.
+ * - One-tap Add Image & Add Video (Photo Picker + SAF fallback), Volume / Trim / AutoPlay / Loop.
+ * - Layers panel with rename, reorder (Up/Down), hide, lock, duplicate, and delete.
  */
 @Composable
 fun HudEditorScreen(
@@ -107,29 +120,97 @@ fun HudEditorScreen(
     onBack: () -> Unit
 ) {
     val profiles by vm.appearanceProfiles.collectAsStateWithLifecycle()
-    val activeProfile = remember(profiles) {
+    val savedActive = remember(profiles) {
         profiles.firstOrNull { it.isActive } ?: profiles.firstOrNull() ?: AppearanceStore.presetMinimal()
     }
     val config = LocalConfiguration.current
     val isWide = config.orientation == Configuration.ORIENTATION_LANDSCAPE || config.screenWidthDp >= 640
 
-    var selectedId by remember(activeProfile.id) { mutableStateOf(activeProfile.hudWidgets.firstOrNull()?.id) }
+    var draftProfile by remember(savedActive.id) { mutableStateOf(savedActive) }
+    var isDirty by remember(savedActive.id) { mutableStateOf(false) }
+    val undoStack = remember(savedActive.id) { mutableStateListOf<AppearanceProfile>() }
+    val redoStack = remember(savedActive.id) { mutableStateListOf<AppearanceProfile>() }
+
+    // Keep draft synced when background media imports update savedActive (unless user has local unsaved edits)
+    LaunchedEffect(savedActive) {
+        if (!isDirty) {
+            draftProfile = savedActive
+        } else {
+            // Merge any newly imported mediaPath / newly created media widget into draft
+            val savedById = savedActive.hudWidgets.associateBy { it.id }
+            val draftIds = draftProfile.hudWidgets.map { it.id }.toSet()
+            val added = savedActive.hudWidgets.filter { it.id !in draftIds }
+            val merged = draftProfile.hudWidgets.map { dw ->
+                val sw = savedById[dw.id]
+                if (sw != null && sw.mediaPath != dw.mediaPath && !sw.mediaPath.isNullOrBlank()) {
+                    dw.copy(mediaPath = sw.mediaPath, mediaDurationMs = sw.mediaDurationMs, mediaEndMs = sw.mediaEndMs)
+                } else dw
+            }
+            if (added.isNotEmpty() || merged != draftProfile.hudWidgets) {
+                draftProfile = draftProfile.copy(hudWidgets = merged + added)
+            }
+        }
+    }
+
+    var selectedId by remember(savedActive.id) { mutableStateOf(savedActive.hudWidgets.firstOrNull()?.id) }
     var mobileTab by remember { mutableIntStateOf(0) } // Layers | Transform | Style
     var showAddDialog by remember { mutableStateOf(false) }
+    var previewMode by remember { mutableStateOf(false) }
+    var previewZoom by remember { mutableFloatStateOf(1f) }
     var showGuideX by remember { mutableStateOf(false) }
     var showGuideY by remember { mutableStateOf(false) }
 
-    val selectedWidget = activeProfile.hudWidgets.firstOrNull { it.id == selectedId }
+    val selectedWidget = draftProfile.hudWidgets.firstOrNull { it.id == selectedId }
     val density = LocalDensity.current
 
-    fun saveProfile(transform: (AppearanceProfile) -> AppearanceProfile) {
-        vm.saveAppearanceProfile(transform(activeProfile))
+    fun commitDraft(pushUndo: Boolean = true, transform: (AppearanceProfile) -> AppearanceProfile) {
+        if (pushUndo) {
+            undoStack.add(draftProfile)
+            if (undoStack.size > 30) undoStack.removeAt(0)
+            redoStack.clear()
+        }
+        val next = transform(draftProfile)
+        draftProfile = next
+        isDirty = true
     }
 
-    fun updateWidget(id: String, transform: (HudWidgetConfig) -> HudWidgetConfig) {
-        saveProfile { p -> p.copy(hudWidgets = p.hudWidgets.map { if (it.id == id) transform(it) else it }) }
+    fun updateWidget(id: String, pushUndo: Boolean = false, transform: (HudWidgetConfig) -> HudWidgetConfig) {
+        commitDraft(pushUndo = pushUndo) { p ->
+            p.copy(hudWidgets = p.hudWidgets.map { if (it.id == id) transform(it) else it })
+        }
     }
 
+    fun saveNow() {
+        vm.saveAppearanceProfile(draftProfile)
+        isDirty = false
+    }
+
+    fun moveLayer(id: String, delta: Int) {
+        commitDraft(pushUndo = true) { p ->
+            val list = p.hudWidgets.toMutableList()
+            val idx = list.indexOfFirst { it.id == id }
+            if (idx < 0) return@commitDraft p
+            val target = (idx + delta).coerceIn(0, list.lastIndex)
+            if (target == idx) return@commitDraft p
+            val item = list.removeAt(idx)
+            list.add(target, item)
+            p.copy(hudWidgets = list)
+        }
+    }
+
+    fun duplicateWidget(w: HudWidgetConfig) {
+        val copy = w.copy(
+            id = "hud_${w.type.name.lowercase()}_${UUID.randomUUID().toString().take(6)}",
+            label = "${w.label} Copy",
+            xFraction = (w.xFraction + 0.05f).coerceIn(0f, 1f),
+            yFraction = (w.yFraction + 0.05f).coerceIn(0f, 1f),
+            locked = false
+        )
+        commitDraft(pushUndo = true) { p -> p.copy(hudWidgets = p.hudWidgets + copy) }
+        selectedId = copy.id
+    }
+
+    // Gallery / File pickers for replacing media on selected widget
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         val id = selectedId ?: return@rememberLauncherForActivityResult
         if (uri != null) vm.importHudWidgetMedia(id, uri, isVideo = false)
@@ -147,35 +228,59 @@ fun HudEditorScreen(
         if (uri != null) vm.importHudWidgetMedia(id, uri, isVideo = true)
     }
 
+    // One-tap Add Image / Add Video directly from toolbar
+    val addNewImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            if (isDirty) saveNow()
+            vm.importNewHudMediaWidget(uri, isVideo = false) { newId -> selectedId = newId }
+        }
+    }
+    val addNewVideoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            if (isDirty) saveNow()
+            vm.importNewHudMediaWidget(uri, isVideo = true) { newId -> selectedId = newId }
+        }
+    }
+
+    val activeVideoCount = draftProfile.hudWidgets.count { it.enabled && it.type == HudWidgetType.VIDEO_WIDGET && !it.mediaPath.isNullOrBlank() }
+
     val canvasView: @Composable (Modifier) -> Unit = { mod ->
         BoxWithConstraints(
             modifier = mod
                 .background(Color(0xFF0A0C0F))
                 .border(0.75.dp, MaterialTheme.colorScheme.outline)
+                .graphicsLayer {
+                    scaleX = previewZoom
+                    scaleY = previewZoom
+                }
         ) {
             val canvasW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
             val canvasH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
-            val gridPx = with(density) { activeProfile.gridSizeDp.dp.toPx() }.coerceAtLeast(12f)
+            val gridPx = with(density) { draftProfile.gridSizeDp.dp.toPx() }.coerceAtLeast(12f)
 
             Canvas(modifier = Modifier.fillMaxSize()) {
-                if (activeProfile.showGrid) {
+                if (!previewMode && draftProfile.showGrid) {
                     var x = 0f
                     while (x <= size.width) {
-                        drawLine(Color(0x16FFFFFF), Offset(x, 0f), Offset(x, size.height), strokeWidth = 1f)
+                        drawLine(Color(0x18FFFFFF), Offset(x, 0f), Offset(x, size.height), strokeWidth = 1f)
                         x += gridPx
                     }
                     var y = 0f
                     while (y <= size.height) {
-                        drawLine(Color(0x16FFFFFF), Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
+                        drawLine(Color(0x18FFFFFF), Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
                         y += gridPx
                     }
                 }
-                if (showGuideX) drawLine(BedrockColors.Emerald, Offset(size.width / 2f, 0f), Offset(size.width / 2f, size.height), strokeWidth = 1.5f)
-                if (showGuideY) drawLine(BedrockColors.Emerald, Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f), strokeWidth = 1.5f)
+                if (!previewMode && showGuideX) {
+                    drawLine(BedrockColors.Emerald, Offset(size.width / 2f, 0f), Offset(size.width / 2f, size.height), strokeWidth = 1.5f)
+                }
+                if (!previewMode && showGuideY) {
+                    drawLine(BedrockColors.Emerald, Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f), strokeWidth = 1.5f)
+                }
             }
 
-            activeProfile.hudWidgets.filter { it.enabled }.forEach { widget ->
-                val isSelected = widget.id == selectedId
+            draftProfile.hudWidgets.filter { it.enabled }.forEach { widget ->
+                val isSelected = !previewMode && widget.id == selectedId
                 val wPx = with(density) { (widget.widthDp * widget.scale).dp.toPx() }
                 val hPx = with(density) { (widget.heightDp * widget.scale).dp.toPx() }
                 val maxX = (canvasW - wPx).coerceAtLeast(1f)
@@ -192,16 +297,30 @@ fun HudEditorScreen(
                             alpha = widget.opacity.coerceIn(0.1f, 1f)
                             rotationZ = widget.rotationDeg
                         }
-                        .then(if (isSelected) Modifier.border(1.dp, BedrockColors.Emerald, RoundedCornerShape(widget.cornerRadiusDp.dp)) else Modifier)
-                        .clickable { selectedId = widget.id }
-                        .pointerInput(widget.id, activeProfile.snapToGrid, activeProfile.gridSizeDp) {
+                        .then(
+                            if (isSelected) {
+                                Modifier.border(
+                                    1.dp,
+                                    if (widget.locked) Color(0xFFD99A2B) else BedrockColors.Emerald,
+                                    RoundedCornerShape(widget.cornerRadiusDp.dp)
+                                )
+                            } else Modifier
+                        )
+                        .clickable(enabled = !previewMode) { selectedId = widget.id }
+                        .pointerInput(widget.id, widget.locked, previewMode, draftProfile.snapToGrid, draftProfile.gridSizeDp) {
+                            if (previewMode || widget.locked) return@pointerInput
                             detectDragGestures(
-                                onDragStart = { selectedId = widget.id },
+                                onDragStart = {
+                                    selectedId = widget.id
+                                    undoStack.add(draftProfile)
+                                    if (undoStack.size > 30) undoStack.removeAt(0)
+                                    redoStack.clear()
+                                },
                                 onDragEnd = { showGuideX = false; showGuideY = false },
                                 onDragCancel = { showGuideX = false; showGuideY = false },
                                 onDrag = { change, dragAmount ->
                                     change.consume()
-                                    val cur = activeProfile.hudWidgets.firstOrNull { it.id == widget.id } ?: return@detectDragGestures
+                                    val cur = draftProfile.hudWidgets.firstOrNull { it.id == widget.id } ?: return@detectDragGestures
                                     var nx = (cur.xFraction * maxX) + dragAmount.x
                                     var ny = (cur.yFraction * maxY) + dragAmount.y
                                     val cx = nx + wPx / 2f
@@ -210,11 +329,16 @@ fun HudEditorScreen(
                                     showGuideY = abs(cy - canvasH / 2f) < 10f
                                     if (showGuideX) nx = canvasW / 2f - wPx / 2f
                                     if (showGuideY) ny = canvasH / 2f - hPx / 2f
-                                    if (activeProfile.snapToGrid && !showGuideX && !showGuideY) {
+                                    if (draftProfile.snapToGrid && !showGuideX && !showGuideY) {
                                         nx = (nx / gridPx).roundToInt() * gridPx
                                         ny = (ny / gridPx).roundToInt() * gridPx
                                     }
-                                    updateWidget(widget.id) {
+                                    // Edge snapping within 8px
+                                    if (abs(nx) < 8f) nx = 0f
+                                    if (abs(nx - maxX) < 8f) nx = maxX
+                                    if (abs(ny) < 8f) ny = 0f
+                                    if (abs(ny - maxY) < 8f) ny = maxY
+                                    updateWidget(widget.id, pushUndo = false) {
                                         it.copy(
                                             xFraction = (nx.coerceIn(0f, maxX) / maxX).coerceIn(0f, 1f),
                                             yFraction = (ny.coerceIn(0f, maxY) / maxY).coerceIn(0f, 1f)
@@ -233,45 +357,84 @@ fun HudEditorScreen(
     val layersPane: @Composable () -> Unit = {
         Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("LAYERS (${activeProfile.hudWidgets.size})", fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                ClientIconButton(Icons.Rounded.Add, "Add layer", { showAddDialog = true }, sizeDp = 24)
+                Text(
+                    "LAYERS (${draftProfile.hudWidgets.size})",
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.6.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    ClientIconButton(Icons.Rounded.Image, "Add image", {
+                        addNewImagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }, sizeDp = 24)
+                    ClientIconButton(Icons.Rounded.VideoLibrary, "Add video", {
+                        addNewVideoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                    }, sizeDp = 24)
+                    ClientIconButton(Icons.Rounded.Add, "Add layer", { showAddDialog = true }, sizeDp = 24)
+                }
             }
             HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
-            activeProfile.hudWidgets.forEach { w ->
+            draftProfile.hudWidgets.forEachIndexed { idx, w ->
                 val selected = w.id == selectedId
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(if (selected) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
                         .clickable { selectedId = w.id }
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                        .padding(horizontal = 6.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     ClientIconButton(
                         icon = if (w.enabled) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
                         contentDescription = "Toggle visibility",
                         tint = if (w.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        onClick = { updateWidget(w.id) { it.copy(enabled = !it.enabled) } },
-                        sizeDp = 24
+                        onClick = { updateWidget(w.id, pushUndo = true) { it.copy(enabled = !it.enabled) } },
+                        sizeDp = 22
                     )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(w.type.label, fontSize = 11.5.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${(w.xFraction * 100).roundToInt()}%, ${(w.yFraction * 100).roundToInt()}%", fontSize = 9.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(modifier = Modifier.weight(1f).padding(horizontal = 2.dp)) {
+                        Text(
+                            w.label.ifBlank { w.type.label },
+                            fontSize = 11.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            "${w.type.shortTag} · ${(w.xFraction * 100).roundToInt()}%, ${(w.yFraction * 100).roundToInt()}%",
+                            fontSize = 9.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
+                    ClientIconButton(Icons.Rounded.ArrowUpward, "Move up", { moveLayer(w.id, -1) }, sizeDp = 20)
+                    ClientIconButton(Icons.Rounded.ArrowDownward, "Move down", { moveLayer(w.id, 1) }, sizeDp = 20)
+                    ClientIconButton(
+                        icon = if (w.locked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                        contentDescription = "Lock position",
+                        tint = if (w.locked) Color(0xFFD99A2B) else MaterialTheme.colorScheme.onSurfaceVariant,
+                        onClick = { updateWidget(w.id, pushUndo = true) { it.copy(locked = !it.locked) } },
+                        sizeDp = 20
+                    )
+                    ClientIconButton(
+                        icon = Icons.Rounded.ContentCopy,
+                        contentDescription = "Duplicate",
+                        onClick = { duplicateWidget(w) },
+                        sizeDp = 20
+                    )
                     ClientIconButton(
                         icon = Icons.Rounded.Delete,
                         contentDescription = "Delete",
                         tint = BedrockColors.Danger,
                         onClick = {
-                            saveProfile { p -> p.copy(hudWidgets = p.hudWidgets.filterNot { it.id == w.id }) }
-                            if (selectedId == w.id) selectedId = activeProfile.hudWidgets.firstOrNull { it.id != w.id }?.id
+                            commitDraft(pushUndo = true) { p -> p.copy(hudWidgets = p.hudWidgets.filterNot { it.id == w.id }) }
+                            if (selectedId == w.id) selectedId = draftProfile.hudWidgets.firstOrNull { it.id != w.id }?.id
                         },
-                        sizeDp = 24
+                        sizeDp = 20
                     )
                 }
                 HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
@@ -281,22 +444,45 @@ fun HudEditorScreen(
 
     val transformPane: @Composable () -> Unit = {
         val w = selectedWidget
-        Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             if (w == null) {
                 Text("Select or add a layer.", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
-                Text("${w.type.label.uppercase()} · POSITION", fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                LabeledSlider("Width", "${w.widthDp}dp", w.widthDp.toFloat(), 24f..280f) { v -> updateWidget(w.id) { it.copy(widthDp = v.roundToInt()) } }
-                LabeledSlider("Height", "${w.heightDp}dp", w.heightDp.toFloat(), 16f..220f) { v -> updateWidget(w.id) { it.copy(heightDp = v.roundToInt()) } }
-                LabeledSlider("Scale", "${(w.scale * 100).roundToInt()}%", w.scale, 0.5f..2.2f) { v -> updateWidget(w.id) { it.copy(scale = v) } }
-                LabeledSlider("Rotation", "${w.rotationDeg.roundToInt()}deg", w.rotationDeg, -180f..180f) { v -> updateWidget(w.id) { it.copy(rotationDeg = v) } }
+                Text("${w.type.label.uppercase()} · TRANSFORM", fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(
+                    value = w.label,
+                    onValueChange = { txt -> updateWidget(w.id) { it.copy(label = txt.take(28)) } },
+                    label = { Text("Layer name", fontSize = 10.sp) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Lock position", fontSize = 11.sp)
+                    Switch(checked = w.locked, onCheckedChange = { lk -> updateWidget(w.id, pushUndo = true) { it.copy(locked = lk) } })
+                }
+                // Quick alignment buttons
+                Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    ClientButton("L", { updateWidget(w.id, true) { it.copy(xFraction = 0f) } }, style = ClientButtonStyle.SECONDARY, heightDp = 24)
+                    ClientButton("CX", { updateWidget(w.id, true) { it.copy(xFraction = 0.5f) } }, style = ClientButtonStyle.SECONDARY, heightDp = 24)
+                    ClientButton("R", { updateWidget(w.id, true) { it.copy(xFraction = 1f) } }, style = ClientButtonStyle.SECONDARY, heightDp = 24)
+                    ClientButton("T", { updateWidget(w.id, true) { it.copy(yFraction = 0f) } }, style = ClientButtonStyle.SECONDARY, heightDp = 24)
+                    ClientButton("CY", { updateWidget(w.id, true) { it.copy(yFraction = 0.5f) } }, style = ClientButtonStyle.SECONDARY, heightDp = 24)
+                    ClientButton("B", { updateWidget(w.id, true) { it.copy(yFraction = 1f) } }, style = ClientButtonStyle.SECONDARY, heightDp = 24)
+                }
+                LabeledSlider("X Pos", "${(w.xFraction * 100).roundToInt()}%", w.xFraction, 0f..1f) { v -> updateWidget(w.id) { it.copy(xFraction = v) } }
+                LabeledSlider("Y Pos", "${(w.yFraction * 100).roundToInt()}%", w.yFraction, 0f..1f) { v -> updateWidget(w.id) { it.copy(yFraction = v) } }
+                LabeledSlider("Width", "${w.widthDp}dp", w.widthDp.toFloat(), 24f..320f) { v -> updateWidget(w.id) { it.copy(widthDp = v.roundToInt()) } }
+                LabeledSlider("Height", "${w.heightDp}dp", w.heightDp.toFloat(), 16f..240f) { v -> updateWidget(w.id) { it.copy(heightDp = v.roundToInt()) } }
+                LabeledSlider("Scale", "${(w.scale * 100).roundToInt()}%", w.scale, 0.4f..2.5f) { v -> updateWidget(w.id) { it.copy(scale = v) } }
+                LabeledSlider("Rotation", "${w.rotationDeg.roundToInt()}°", w.rotationDeg, -180f..180f) { v -> updateWidget(w.id) { it.copy(rotationDeg = v) } }
                 LabeledSlider("Opacity", "${(w.opacity * 100).roundToInt()}%", w.opacity, 0.1f..1f) { v -> updateWidget(w.id) { it.copy(opacity = v) } }
+
                 if (w.type == HudWidgetType.IMAGE_WIDGET || w.type == HudWidgetType.VIDEO_WIDGET) {
                     val isVideo = w.type == HudWidgetType.VIDEO_WIDGET
                     HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         ClientButton(
-                            text = if (isVideo) "Video" else "Photo",
+                            text = if (isVideo) "Pick Video" else "Pick Photo",
                             icon = if (isVideo) Icons.Rounded.VideoLibrary else Icons.Rounded.Image,
                             style = ClientButtonStyle.PRIMARY,
                             onClick = {
@@ -310,18 +496,27 @@ fun HudEditorScreen(
                             if (isVideo) fileVideoPicker.launch(arrayOf("video/*")) else fileImagePicker.launch(arrayOf("image/*"))
                         }, style = ClientButtonStyle.SECONDARY, heightDp = 28)
                     }
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        BackgroundScaleMode.entries.forEach { sm ->
+                            ClientButton(sm.name, { updateWidget(w.id, true) { it.copy(mediaScaleMode = sm) } }, style = if (w.mediaScaleMode == sm) ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY, heightDp = 24)
+                        }
+                    }
                     LabeledSlider("Crop Zoom", "${(w.mediaZoom * 100).roundToInt()}%", w.mediaZoom, 1f..3f) { v -> updateWidget(w.id) { it.copy(mediaZoom = v) } }
                     if (isVideo) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            ClientButton(if (w.mediaPlaying) "Pause" else "Play", { updateWidget(w.id) { it.copy(mediaPlaying = !it.mediaPlaying) } }, style = if (w.mediaPlaying) ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY, heightDp = 24)
-                            ClientButton(if (w.mediaLoop) "Loop" else "Once", { updateWidget(w.id) { it.copy(mediaLoop = !it.mediaLoop) } }, style = if (w.mediaLoop) ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY, heightDp = 24)
-                            ClientButton(if (w.mediaMuted) "Muted" else "Audio", { updateWidget(w.id) { it.copy(mediaMuted = !it.mediaMuted) } }, style = if (w.mediaMuted) ClientButtonStyle.SECONDARY else ClientButtonStyle.PRIMARY, heightDp = 24)
+                        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            ClientButton(if (w.mediaPlaying) "Playing" else "Paused", { updateWidget(w.id, true) { it.copy(mediaPlaying = !it.mediaPlaying) } }, style = if (w.mediaPlaying) ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY, heightDp = 24)
+                            ClientButton(if (w.mediaAutoPlay) "Auto" else "Manual", { updateWidget(w.id, true) { it.copy(mediaAutoPlay = !it.mediaAutoPlay) } }, style = if (w.mediaAutoPlay) ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY, heightDp = 24)
+                            ClientButton(if (w.mediaLoop) "Loop" else "Once", { updateWidget(w.id, true) { it.copy(mediaLoop = !it.mediaLoop) } }, style = if (w.mediaLoop) ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY, heightDp = 24)
+                            ClientButton(if (w.mediaMuted) "Muted" else "Audio", { updateWidget(w.id, true) { it.copy(mediaMuted = !it.mediaMuted) } }, style = if (w.mediaMuted) ClientButtonStyle.SECONDARY else ClientButtonStyle.PRIMARY, heightDp = 24)
+                        }
+                        if (!w.mediaMuted) {
+                            LabeledSlider("Volume", "${(w.mediaVolume * 100).roundToInt()}%", w.mediaVolume, 0f..1f) { v -> updateWidget(w.id) { it.copy(mediaVolume = v) } }
                         }
                         if (w.mediaDurationMs > 1500L) {
                             val dur = w.mediaDurationMs / 1000f
                             val s = (w.mediaStartMs / 1000f).coerceIn(0f, dur - 0.5f)
                             val e = if (w.mediaEndMs > w.mediaStartMs) (w.mediaEndMs / 1000f).coerceIn(s + 0.5f, dur) else dur
-                            Text("Trim ${s.roundToInt()}s-${e.roundToInt()}s", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Trim ${s.roundToInt()}s – ${e.roundToInt()}s", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             RangeSlider(
                                 value = s..e,
                                 onValueChange = { r -> updateWidget(w.id) { it.copy(mediaStartMs = (r.start * 1000f).toLong(), mediaEndMs = (r.endInclusive * 1000f).toLong()) } },
@@ -346,7 +541,7 @@ fun HudEditorScreen(
                 if (w.type == HudWidgetType.SHAPE) {
                     Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         HudShapeType.entries.forEach { st ->
-                            ClientButton(st.label, { updateWidget(w.id) { it.copy(shapeType = st) } }, style = if (w.shapeType == st) ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY, heightDp = 24)
+                            ClientButton(st.label, { updateWidget(w.id, true) { it.copy(shapeType = st) } }, style = if (w.shapeType == st) ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY, heightDp = 24)
                         }
                     }
                 }
@@ -357,20 +552,20 @@ fun HudEditorScreen(
                 if (w.type != HudWidgetType.IMAGE_WIDGET && w.type != HudWidgetType.VIDEO_WIDGET && w.type != HudWidgetType.SHAPE) {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         HudFontFamily.entries.forEach { ff ->
-                            ClientButton(ff.label, { updateWidget(w.id) { it.copy(fontFamily = ff) } }, style = if (w.fontFamily == ff) ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY, heightDp = 24)
+                            ClientButton(ff.label, { updateWidget(w.id, true) { it.copy(fontFamily = ff) } }, style = if (w.fontFamily == ff) ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY, heightDp = 24)
                         }
                     }
                     LabeledSlider("Font Size", "${w.textSizeSp.roundToInt()}sp", w.textSizeSp, 8f..28f) { v -> updateWidget(w.id) { it.copy(textSizeSp = v) } }
-                    com.bedrockcraft.launcher.ui.components.VisualColorPicker("Text Color", w.textColorHex, { hex -> updateWidget(w.id) { it.copy(textColorHex = hex) } })
+                    VisualColorPicker("Text Color", w.textColorHex, { hex -> updateWidget(w.id) { it.copy(textColorHex = hex) } })
                 }
-                com.bedrockcraft.launcher.ui.components.VisualColorPicker("Background Color", w.bgColorHex, { hex -> updateWidget(w.id) { it.copy(bgColorHex = hex) } })
-                com.bedrockcraft.launcher.ui.components.VisualColorPicker("Border Color", w.borderColorHex, { hex -> updateWidget(w.id) { it.copy(borderColorHex = hex) } })
+                VisualColorPicker("Background Color", w.bgColorHex, { hex -> updateWidget(w.id) { it.copy(bgColorHex = hex) } })
+                VisualColorPicker("Border Color", w.borderColorHex, { hex -> updateWidget(w.id) { it.copy(borderColorHex = hex) } })
             }
         }
     }
 
     Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        // Slim editor toolbar
+        // Editor toolbar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -380,21 +575,71 @@ fun HudEditorScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            ClientButton(if (activeProfile.showInGameHud) "HUD ON" else "HUD OFF", { saveProfile { it.copy(showInGameHud = !it.showInGameHud) } }, style = if (activeProfile.showInGameHud) ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY, heightDp = 26)
-            ClientButton(if (activeProfile.snapToGrid) "Snap" else "Free", { saveProfile { it.copy(snapToGrid = !it.snapToGrid) } }, style = if (activeProfile.snapToGrid) ClientButtonStyle.PRIMARY else ClientButtonStyle.GHOST, heightDp = 26)
-            ClientIconButton(Icons.Rounded.GridOn, "Grid", { saveProfile { it.copy(showGrid = !it.showGrid) } }, selected = activeProfile.showGrid, sizeDp = 26)
-            ClientIconButton(Icons.Rounded.Add, "Add widget", { showAddDialog = true }, sizeDp = 26)
-            Spacer(Modifier.width(6.dp))
-            profiles.forEach { prof ->
-                ClientButton(prof.name, { vm.selectAppearanceProfile(prof.id) }, style = if (prof.id == activeProfile.id) ClientButtonStyle.SECONDARY else ClientButtonStyle.GHOST, heightDp = 26)
+            ClientButton(
+                text = if (isDirty) "Save *" else "Saved",
+                icon = Icons.Rounded.Save,
+                style = if (isDirty) ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY,
+                onClick = { saveNow() },
+                heightDp = 26
+            )
+            if (isDirty) {
+                ClientButton("Cancel", {
+                    draftProfile = savedActive
+                    undoStack.clear()
+                    redoStack.clear()
+                    isDirty = false
+                }, style = ClientButtonStyle.GHOST, heightDp = 26)
             }
+            ClientIconButton(Icons.AutoMirrored.Rounded.Undo, "Undo", {
+                if (undoStack.isNotEmpty()) {
+                    redoStack.add(draftProfile)
+                    draftProfile = undoStack.removeAt(undoStack.lastIndex)
+                    isDirty = true
+                }
+            }, sizeDp = 26)
+            ClientIconButton(Icons.AutoMirrored.Rounded.Redo, "Redo", {
+                if (redoStack.isNotEmpty()) {
+                    undoStack.add(draftProfile)
+                    draftProfile = redoStack.removeAt(redoStack.lastIndex)
+                    isDirty = true
+                }
+            }, sizeDp = 26)
+            ClientButton(if (previewMode) "Edit" else "Preview", { previewMode = !previewMode }, style = if (previewMode) ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY, heightDp = 26)
+            ClientButton(if (draftProfile.showInGameHud) "HUD ON" else "HUD OFF", { commitDraft(true) { it.copy(showInGameHud = !it.showInGameHud) } }, style = if (draftProfile.showInGameHud) ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY, heightDp = 26)
+            ClientButton(if (draftProfile.snapToGrid) "Snap" else "Free", { commitDraft(true) { it.copy(snapToGrid = !it.snapToGrid) } }, style = if (draftProfile.snapToGrid) ClientButtonStyle.SECONDARY else ClientButtonStyle.GHOST, heightDp = 26)
+            ClientIconButton(Icons.Rounded.GridOn, "Grid", { commitDraft(true) { it.copy(showGrid = !it.showGrid) } }, selected = draftProfile.showGrid, sizeDp = 26)
+            ClientButton("${(previewZoom * 100).roundToInt()}%", {
+                previewZoom = when {
+                    previewZoom < 0.85f -> 1f
+                    previewZoom < 1.15f -> 1.25f
+                    else -> 0.75f
+                }
+            }, style = ClientButtonStyle.GHOST, heightDp = 26)
+            ClientButton("+Img", {
+                addNewImagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }, style = ClientButtonStyle.SECONDARY, heightDp = 26)
+            ClientButton("+Vid", {
+                addNewVideoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+            }, style = ClientButtonStyle.SECONDARY, heightDp = 26)
+            Spacer(Modifier.width(4.dp))
+            profiles.forEach { prof ->
+                ClientButton(prof.name, { vm.selectAppearanceProfile(prof.id) }, style = if (prof.id == savedActive.id) ClientButtonStyle.SECONDARY else ClientButtonStyle.GHOST, heightDp = 26)
+            }
+            ClientButton("Dup", { vm.duplicateAppearanceProfile(savedActive.id) }, style = ClientButtonStyle.GHOST, heightDp = 26)
+        }
+        if (activeVideoCount >= 2) {
+            Text(
+                "⚠ $activeVideoCount active video widgets — multiple simultaneous decoders may increase RAM/battery usage on mobile.",
+                fontSize = 9.5.sp,
+                color = Color(0xFFD99A2B),
+                modifier = Modifier.fillMaxWidth().background(Color(0x22D99A2B)).padding(horizontal = 8.dp, vertical = 3.dp)
+            )
         }
         HorizontalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outline)
 
         if (isWide) {
-            // 3-pane desktop HUD workbench
             Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                Box(modifier = Modifier.width(156.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))) {
+                Box(modifier = Modifier.width(196.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))) {
                     layersPane()
                 }
                 VerticalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outline)
@@ -402,14 +647,13 @@ fun HudEditorScreen(
                     canvasView(Modifier.fillMaxWidth().aspectRatio(16f / 9f))
                 }
                 VerticalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outline)
-                LazyColumn(modifier = Modifier.width(220.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))) {
+                LazyColumn(modifier = Modifier.width(236.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))) {
                     item { transformPane() }
                     item { HorizontalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outline) }
                     item { stylePane() }
                 }
             }
         } else {
-            // Portrait workbench
             canvasView(Modifier.fillMaxWidth().aspectRatio(16f / 9f))
             HorizontalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outline)
             Row(modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
@@ -442,7 +686,7 @@ fun HudEditorScreen(
                                     style = ClientButtonStyle.SECONDARY,
                                     onClick = {
                                         val w = AppearanceStore.createDefaultWidget(type)
-                                        saveProfile { p -> p.copy(hudWidgets = p.hudWidgets + w) }
+                                        commitDraft(pushUndo = true) { p -> p.copy(hudWidgets = p.hudWidgets + w) }
                                         selectedId = w.id
                                         showAddDialog = false
                                     },
@@ -462,7 +706,7 @@ fun HudEditorScreen(
 
 @Composable
 private fun HudWidgetPreview(widget: HudWidgetConfig) {
-    val bgColor = parseHex(widget.bgColorHex, Color(0xFF111317)).copy(alpha = widget.bgAlpha.coerceIn(0f, 1f))
+    val bgColor = parseHex(widget.bgColorHex, Color(0xFF141418)).copy(alpha = widget.bgAlpha.coerceIn(0f, 1f))
     val borderColor = parseHex(widget.borderColorHex, BedrockColors.Emerald)
     val textColor = parseHex(widget.textColorHex, Color.White)
     val shape = RoundedCornerShape(widget.cornerRadiusDp.dp)
@@ -479,13 +723,13 @@ private fun HudWidgetPreview(widget: HudWidgetConfig) {
                 when (widget.shapeType) {
                     HudShapeType.ROUNDED_RECT -> {
                         val r = widget.cornerRadiusDp.dp.toPx()
-                        drawRoundRect(bgColor, cornerRadius = androidx.compose.ui.geometry.CornerRadius(r, r))
-                        if (widget.borderWidthDp > 0f) drawRoundRect(borderColor, cornerRadius = androidx.compose.ui.geometry.CornerRadius(r, r), style = Stroke(widget.borderWidthDp.dp.toPx()))
+                        drawRoundRect(bgColor, cornerRadius = CornerRadius(r, r))
+                        if (widget.borderWidthDp > 0f) drawRoundRect(borderColor, cornerRadius = CornerRadius(r, r), style = Stroke(widget.borderWidthDp.dp.toPx()))
                     }
                     HudShapeType.PILL -> {
                         val r = size.height / 2f
-                        drawRoundRect(bgColor, cornerRadius = androidx.compose.ui.geometry.CornerRadius(r, r))
-                        if (widget.borderWidthDp > 0f) drawRoundRect(borderColor, cornerRadius = androidx.compose.ui.geometry.CornerRadius(r, r), style = Stroke(widget.borderWidthDp.dp.toPx()))
+                        drawRoundRect(bgColor, cornerRadius = CornerRadius(r, r))
+                        if (widget.borderWidthDp > 0f) drawRoundRect(borderColor, cornerRadius = CornerRadius(r, r), style = Stroke(widget.borderWidthDp.dp.toPx()))
                     }
                     HudShapeType.CIRCLE -> {
                         drawOval(bgColor)

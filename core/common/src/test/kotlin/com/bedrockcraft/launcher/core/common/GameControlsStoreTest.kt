@@ -2,6 +2,7 @@ package com.bedrockcraft.launcher.core.common
 
 import android.view.KeyEvent
 import com.bedrockcraft.launcher.core.model.GameControlsConfig
+import com.bedrockcraft.launcher.core.model.KeyBehavior
 import com.bedrockcraft.launcher.core.model.VirtualKeyButton
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -17,13 +18,16 @@ class GameControlsStoreTest {
             buttons = listOf(
                 VirtualKeyButton(
                     id = "",
-                    label = "VERYLONGLABEL",
+                    label = "VERYLONGLABEL1234",
                     keyCode = KeyEvent.KEYCODE_Q,
                     xFraction = 1.9f,
                     yFraction = -0.5f,
                     widthDp = 500,
                     heightDp = 10,
-                    opacity = 0.01f
+                    opacity = 0.01f,
+                    behavior = KeyBehavior.REPEAT,
+                    repeatIntervalMs = 5,
+                    comboKeyCodes = listOf(KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_W)
                 )
             )
         )
@@ -32,18 +36,27 @@ class GameControlsStoreTest {
         assertTrue(decoded.enabled)
         assertTrue(decoded.unbufferedTouchEnabled)
         val b = decoded.buttons.single()
-        assertEquals("VERYLONG", b.label)
-        assertEquals(0.96f, b.xFraction, 0.001f)
-        assertEquals(0.04f, b.yFraction, 0.001f)
-        assertEquals(120, b.widthDp)
-        assertEquals(28, b.heightDp)
-        assertEquals(0.15f, b.opacity, 0.001f)
+        assertEquals("VERYLONGLABE", b.label)
+        assertEquals(1.0f, b.xFraction, 0.001f)
+        assertEquals(0.0f, b.yFraction, 0.001f)
+        assertEquals(160, b.widthDp)
+        assertEquals(26, b.heightDp)
+        assertEquals(0.12f, b.opacity, 0.001f)
+        assertEquals(KeyBehavior.REPEAT, b.resolvedBehavior())
+        assertEquals(30, b.repeatIntervalMs)
+        assertEquals(listOf(KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_W), b.comboKeyCodes)
     }
 
     @Test
-    fun presetsContainValidNonEmptyButtons() {
+    fun presetsAndFullKeyCatalogAreValid() {
         assertTrue(GameControlsStore.presetMinimal().buttons.isNotEmpty())
         assertTrue(GameControlsStore.presetPvp().buttons.size >= 6)
         assertTrue(GameControlsStore.presetSurvival().buttons.isNotEmpty())
+        assertTrue(GameControlsStore.presetMiniGames().buttons.size >= 4)
+        assertTrue(GameControlsStore.keysByCategory(GameControlsStore.KeyCategory.LETTERS).size == 26)
+        assertTrue(GameControlsStore.keysByCategory(GameControlsStore.KeyCategory.DIGITS).size == 10)
+        assertTrue(GameControlsStore.keysByCategory(GameControlsStore.KeyCategory.FUNCTION).size == 12)
+        assertTrue(GameControlsStore.keysByCategory(GameControlsStore.KeyCategory.NUMPAD).size >= 15)
+        assertTrue(GameControlsStore.searchKeys("F5").isNotEmpty())
     }
 }

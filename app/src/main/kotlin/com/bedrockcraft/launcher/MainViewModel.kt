@@ -1188,8 +1188,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun selectAppearanceProfile(profileId: String) {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             _appearanceProfiles.value = com.bedrockcraft.launcher.core.common.AppearanceStore.setActive(app, profileId)
+            _gameControls.value = com.bedrockcraft.launcher.core.common.GameControlsStore.load(app)
             val active = _appearanceProfiles.value.firstOrNull { it.isActive }
             if (active != null) emitMessage("Profile: ${active.name}")
+        }
+    }
+
+    fun duplicateAppearanceProfile(profileId: String) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            _appearanceProfiles.value = com.bedrockcraft.launcher.core.common.AppearanceStore.duplicateProfile(app, profileId)
+            emitMessage("Profile duplicated")
         }
     }
 
@@ -1210,6 +1218,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteAppearanceProfile(profileId: String) {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             _appearanceProfiles.value = com.bedrockcraft.launcher.core.common.AppearanceStore.deleteProfile(app, profileId)
+            _gameControls.value = com.bedrockcraft.launcher.core.common.GameControlsStore.load(app)
         }
     }
 
@@ -1313,6 +1322,47 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     current.copy(hudWidgets = newWidgets)
                 )
                 emitMessage(if (isVideo) "HUD video imported" else "HUD image imported")
+            }.onFailure {
+                emitMessage(it.localizedMessage ?: "Media import failed")
+            }
+        }
+    }
+
+    fun importNewHudMediaWidget(
+        uri: Uri,
+        isVideo: Boolean,
+        onCreated: (String) -> Unit
+    ) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val res = if (isVideo) {
+                com.bedrockcraft.launcher.core.common.AppearanceStore.importVideo(app, uri)
+            } else {
+                com.bedrockcraft.launcher.core.common.AppearanceStore.importImage(app, uri)
+            }
+            res.onSuccess { media ->
+                val current = activeAppearanceProfile()
+                val type = if (isVideo) com.bedrockcraft.launcher.core.model.HudWidgetType.VIDEO_WIDGET
+                else com.bedrockcraft.launcher.core.model.HudWidgetType.IMAGE_WIDGET
+                val existingCount = current.hudWidgets.count { it.type == type } + 1
+                val w = com.bedrockcraft.launcher.core.common.AppearanceStore.createDefaultWidget(type).copy(
+                    label = if (isVideo) "Video $existingCount" else "Image $existingCount",
+                    mediaPath = media.localPath,
+                    mediaDurationMs = media.durationMs,
+                    mediaStartMs = 0L,
+                    mediaEndMs = media.durationMs,
+                    mediaPlaying = true,
+                    mediaAutoPlay = true,
+                    xFraction = 0.5f,
+                    yFraction = 0.5f
+                )
+                _appearanceProfiles.value = com.bedrockcraft.launcher.core.common.AppearanceStore.saveProfile(
+                    app,
+                    current.copy(hudWidgets = current.hudWidgets + w)
+                )
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    onCreated(w.id)
+                }
+                emitMessage(if (isVideo) "Video $existingCount added (${media.durationMs / 1000}s)" else "Image $existingCount added")
             }.onFailure {
                 emitMessage(it.localizedMessage ?: "Media import failed")
             }
@@ -1494,7 +1544,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun saveGameControls(config: com.bedrockcraft.launcher.core.model.GameControlsConfig) {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            _gameControls.value = com.bedrockcraft.launcher.core.common.GameControlsStore.save(app, config)
+            val saved = com.bedrockcraft.launcher.core.common.GameControlsStore.save(app, config)
+            _gameControls.value = saved
+            _appearanceProfiles.value = com.bedrockcraft.launcher.core.common.AppearanceStore.syncControlsToActiveProfile(app, saved)
         }
     }
 

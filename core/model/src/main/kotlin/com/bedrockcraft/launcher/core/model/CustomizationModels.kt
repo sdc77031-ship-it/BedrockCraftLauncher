@@ -103,13 +103,17 @@ data class HudWidgetConfig(
     val mediaPanY: Float = 0.0f,
     val mediaLoop: Boolean = true,
     val mediaMuted: Boolean = true,
+    val mediaVolume: Float = 1.0f,
+    val mediaAutoPlay: Boolean = true,
     val mediaPlaying: Boolean = true,
     val mediaStartMs: Long = 0L,
     val mediaEndMs: Long = 0L,
-    val mediaDurationMs: Long = 0L
+    val mediaDurationMs: Long = 0L,
+    val locked: Boolean = false
 )
 
 data class AppearanceProfile(
+    val format: String = "bcl_hud_profile_v1",
     val id: String,
     val name: String,
     val isActive: Boolean = false,
@@ -117,6 +121,7 @@ data class AppearanceProfile(
     val globalBackground: BackgroundConfig = BackgroundConfig(),
     val screenBackgrounds: Map<String, BackgroundConfig> = emptyMap(),
     val hudWidgets: List<HudWidgetConfig> = emptyList(),
+    val virtualControls: GameControlsConfig? = null,
     val showGrid: Boolean = true,
     val snapToGrid: Boolean = true,
     val gridSizeDp: Int = 16,

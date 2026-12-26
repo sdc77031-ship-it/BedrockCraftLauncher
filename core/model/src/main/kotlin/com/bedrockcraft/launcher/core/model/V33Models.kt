@@ -87,6 +87,13 @@ data class XboxAccountSlot(
     val hasCachedTokens: Boolean = false
 )
 
+enum class KeyBehavior(val label: String) {
+    TAP("Tap"),
+    HOLD("Hold"),
+    TOGGLE("Toggle"),
+    REPEAT("Repeat")
+}
+
 /**
  * Virtual in-game keycap button rendered inside `MinecraftHostActivity` window.
  * Dispatches real Android `KeyEvent` (`ACTION_DOWN` / `ACTION_UP`) to the game Activity.
@@ -99,11 +106,28 @@ data class VirtualKeyButton(
     val yFraction: Float = 0.50f,
     val widthDp: Int = 48,
     val heightDp: Int = 44,
+    val scale: Float = 1.0f,
     val opacity: Float = 0.72f,
     val toggleMode: Boolean = false,
+    val behavior: KeyBehavior? = null,
+    val repeatIntervalMs: Int = 120,
     val visible: Boolean = true,
-    val isHideHudAction: Boolean = false
-)
+    val locked: Boolean = false,
+    val isHideHudAction: Boolean = false,
+    val textColorHex: String = "#F2F2F4",
+    val bgColorHex: String = "#18181C",
+    val borderColorHex: String = "#A0A0AC",
+    val borderWidthDp: Float = 1.0f,
+    val cornerRadiusDp: Int = 2,
+    val textSizeSp: Float = 10.5f,
+    val showText: Boolean = true,
+    val textAlign: String = "CENTER",
+    val iconName: String = "",
+    val comboKeyCodes: List<Int> = emptyList()
+) {
+    fun resolvedBehavior(): KeyBehavior =
+        behavior ?: if (toggleMode) KeyBehavior.TOGGLE else KeyBehavior.HOLD
+}
 
 data class GameControlsConfig(
     val enabled: Boolean = false,

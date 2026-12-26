@@ -522,18 +522,47 @@ fun SettingsScreen(
             }
         }
 
-        // Honest Architecture & Limitations Disclosure
+        // About / Author Info & Architecture Disclosure
         item {
             SettingsCard(stringResource(R.string.section_about)) {
+                val totalDataBytes = instances.sumOf { it.totalSizeBytes }
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        "Название: Кукурузный Лаунчер",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        "Версия приложения: ${com.bedrockcraft.launcher.BuildConfig.VERSION_NAME} (${com.bedrockcraft.launcher.BuildConfig.VERSION_CODE})",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        "Автор лаунчера: SeamedCorn17140",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        "Основной Telegram-аккаунт: Рюсэй Канэко",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        "Telegram username: @SeamedCorn17140",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
                 Text(
                     stringResource(R.string.about_limits_body),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Spacer(Modifier.height(4.dp))
-                val totalDataBytes = instances.sumOf { it.totalSizeBytes }
+                Spacer(Modifier.height(2.dp))
                 Text(
-                    "BedrockCraft Launcher v${com.bedrockcraft.launcher.BuildConfig.VERSION_NAME} • ARM64 • Instances: ${instances.size} (${FormatUtils.formatBytes(totalDataBytes)}) • Vulkan: ${if (vm.isVulkanSupported()) "Yes" else "No"}",
+                    "ARM64 • Instances: ${instances.size} (${FormatUtils.formatBytes(totalDataBytes)}) • Vulkan: ${if (vm.isVulkanSupported()) "Yes" else "No"}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

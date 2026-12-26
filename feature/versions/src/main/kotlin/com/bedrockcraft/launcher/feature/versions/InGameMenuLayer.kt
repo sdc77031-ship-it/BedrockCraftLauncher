@@ -51,6 +51,7 @@ import com.bedrockcraft.launcher.core.model.HudFontFamily
 import com.bedrockcraft.launcher.core.model.HudShapeType
 import com.bedrockcraft.launcher.core.model.HudWidgetConfig
 import com.bedrockcraft.launcher.core.model.HudWidgetType
+import com.bedrockcraft.launcher.core.model.KeyBehavior
 import com.bedrockcraft.launcher.core.model.VirtualKeyButton
 import java.io.File
 import java.text.SimpleDateFormat
@@ -60,12 +61,12 @@ import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 /**
- * Compact in-window Minecraft Bedrock / LeviLauncher-inspired game menu, live HUD renderer,
- * and virtual keycap layer.
- * - Attached directly inside `MinecraftHostActivity`'s `android.R.id.content` FrameLayout
- *   (single game window, zero `TYPE_APPLICATION_OVERLAY` / `SYSTEM_ALERT_WINDOW`).
- * - Neutral dark charcoal geometry with hairline dividers and crisp monochrome vector icons.
- * - Always reads/writes `applicationContext` storage so launcher and `:minecraft` stay in sync.
+ * In-window game menu, custom HUD/media renderer, and real virtual keyboard controller
+ * for Кукурузный Лаунчер (BedrockCraftLauncher).
+ * - Attached directly to `MinecraftHostActivity`'s `android.R.id.content` FrameLayout
+ *   (zero `TYPE_APPLICATION_OVERLAY`, zero `SYSTEM_ALERT_WINDOW`).
+ * - Supports Images, Video playback (volume/loop/mute/trim/pause), Tap/Hold/Toggle/Repeat keys,
+ *   multi-key combos, anti-stuck key release on pause/menu/detach, and drag-to-move edit modes.
  */
 class InGameMenuLayer(
     private val activity: Activity,
@@ -96,7 +97,11 @@ class InGameMenuLayer(
         private const val VOICE_ACTION_STOP = "com.bedrockcraft.voice.STOP"
         private const val VOICE_EXTRA_SHOW_OVERLAY = "show_overlay"
 
-        // Neutral Minecraft Bedrock / LeviLauncher-style palette (no teal, no neon gradients)
+        private const val AUTHOR_HANDLE = "SeamedCorn17140"
+        private const val AUTHOR_TG_NAME = "Рюсэй Канэко"
+        private const val AUTHOR_TG_USERNAME = "@SeamedCorn17140"
+
+        // Neutral Minecraft Bedrock / LeviLauncher-inspired palette
         private const val COLOR_BACKDROP = 0x5A000000.toInt()
         private const val COLOR_PANEL_BG = 0xF219191C.toInt()
         private const val COLOR_HEADER_BG = 0xFF131316.toInt()
@@ -114,21 +119,21 @@ class InGameMenuLayer(
         private const val COLOR_AMBER = 0xFFD99A2B.toInt()
         private const val COLOR_DANGER = 0xFFCE5959.toInt()
         private const val COLOR_FAB_BG = 0xD818181C.toInt()
-        private const val COLOR_KEY_BG = 0xB818181C.toInt()
     }
 
     private enum class MenuTab {
         HUD,
-        GAME,
-        CONTROLS,
+        BUTTONS,
+        IMAGES,
+        VIDEOS,
+        WIDGETS,
         VOICE,
-        MORE
+        SETTINGS
     }
 
     private sealed class DetailPage {
         data object HudProfiles : DetailPage()
-        data object HudWidgets : DetailPage()
-        data class HudWidgetSettings(val widgetId: String) : DetailPage()
+        data class HudWidgetSettings(val widgetId: String, val backTab: MenuTab) : DetailPage()
         data object FeatureFps : DetailPage()
         data object FeatureCps : DetailPage()
         data object FeatureTimer : DetailPage()
@@ -138,22 +143,37 @@ class InGameMenuLayer(
         data object KeyPresets : DetailPage()
         data object KeyList : DetailPage()
         data class KeySettings(val keyId: String) : DetailPage()
+        data object About : DetailPage()
     }
 
     private enum class IconKind {
         HUD,
-        GAME,
-        CONTROLS,
+        BUTTONS,
+        IMAGES,
+        VIDEOS,
+        WIDGETS,
         VOICE,
-        MORE,
+        SETTINGS,
         CLOSE,
         BACK,
         CHEVRON,
         MOVE
     }
 
+    private data class ActiveVideoEntry(
+        val widgetId: String,
+        val player: MediaPlayer,
+        val startMs: Long,
+        val endMs: Long
+    )
+
     private val prefs by lazy {
         activity.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    }
+    private val appVersionName: String by lazy {
+        runCatching {
+            activity.packageManager.getPackageInfo(activity.packageName, 0).versionName
+        }.getOrNull().orEmpty().ifBlank { "3.5.0" }
     }
     private val handler = Handler(Looper.getMainLooper())
     private val density: Float
@@ -180,8 +200,6 @@ class InGameMenuLayer(
     private var panelBackdrop: FrameLayout? = null
     private var panelShell: LinearLayout? = null
     private var panelBodyHost: LinearLayout? = null
-    private var contentScroll: ScrollView? = null
-    private var contentColumn: LinearLayout? = null
 
     private var selectedTab: MenuTab = MenuTab.HUD
     private var detailPage: DetailPage? = null
@@ -189,28 +207,31 @@ class InGameMenuLayer(
     private var voiceFeedbackText: String? = null
     private var voiceOverlayRequested: Boolean = false
 
-    // Live TextViews updated inside the open panel
-    private var liveFpsViews = mutableListOf<TextView>()
-    private var liveCpsViews = mutableListOf<TextView>()
-    private var liveClicksViews = mutableListOf<TextView>()
-    private var liveTimerViews = mutableListOf<TextView>()
-    private var liveClockViews = mutableListOf<TextView>()
+    private val liveFpsViews = mutableListOf<TextView>()
+    private val liveCpsViews = mutableListOf<TextView>()
+    private val liveClicksViews = mutableListOf<TextView>()
+    private val liveTimerViews = mutableListOf<TextView>()
+    private val liveClockViews = mutableListOf<TextView>()
 
     private var isAttached = false
     var isPanelOpen: Boolean = false
         private set
 
-    // Active Appearance Profile, Virtual Keycaps & dynamic HUD widget bindings
     private var activeProfile: AppearanceProfile = AppearanceStore.presetMinimal()
     private var controlsConfig: GameControlsConfig = GameControlsStore.presetMinimal()
     private var keysEditMode: Boolean = false
     private var hudEditMode: Boolean = false
-    private val toggledKeys = mutableSetOf<Int>()
+
+    // Real key state tracking (prevents stuck keys on pause/detach/menu open)
+    private val toggledKeys = mutableSetOf<String>() // button IDs latched in TOGGLE mode
+    private val heldKeyCodes = mutableMapOf<String, List<Int>>() // button ID -> dispatched DOWN keyCodes
+    private val repeatRunnables = mutableMapOf<String, Runnable>()
+
     private val dynamicTextViews = mutableListOf<Pair<HudWidgetType, TextView>>()
-    private val activePlayers = mutableListOf<Triple<MediaPlayer, Long, Long>>() // player, startMs, endMs
+    private val activePlayers = mutableListOf<ActiveVideoEntry>()
     private val clockFmt = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
 
-    // Real metrics (Choreographer FPS + dispatchTouchEvent CPS + session Timer)
+    // Real metrics
     private var frameCount = 0
     private var lastFpsSampleMs = 0L
     private var measuredFps = 0
@@ -241,10 +262,14 @@ class InGameMenuLayer(
         override fun run() {
             if (!isAttached) return
             updateDynamicHudTexts()
-            for ((mp, sMs, eMs) in activePlayers) {
+            val hudVisible = hudLayer?.visibility == View.VISIBLE
+            for (entry in activePlayers) {
                 runCatching {
-                    if (eMs > sMs && eMs > 0L && mp.isPlaying && mp.currentPosition >= eMs) {
-                        mp.seekTo(sMs.toInt().coerceAtLeast(0))
+                    val mp = entry.player
+                    if (!hudVisible) {
+                        if (mp.isPlaying) mp.pause()
+                    } else if (entry.endMs > entry.startMs && entry.endMs > 0L && mp.isPlaying && mp.currentPosition >= entry.endMs) {
+                        mp.seekTo(entry.startMs.toInt().coerceAtLeast(0))
                     }
                 }
             }
@@ -276,9 +301,7 @@ class InGameMenuLayer(
         applyButtonBounds()
         layoutHudWidgets()
         layoutVirtualKeys()
-        if (isPanelOpen) {
-            applyPanelDimensions()
-        }
+        if (isPanelOpen) applyPanelDimensions()
     }
 
     fun attach() {
@@ -299,9 +322,8 @@ class InGameMenuLayer(
                 startLoops()
                 LaunchSession.log(
                     "ingame_menu",
-                    "attached_in_window_hud=${activeProfile.hudWidgets.count { it.enabled }}_keys=${controlsConfig.buttons.size}"
+                    "attached_hud=${activeProfile.hudWidgets.count { it.enabled }}_keys=${controlsConfig.buttons.size}"
                 )
-                Log.i(TAG, "Attached redesigned in-window menu, HUD & virtual keycaps")
             }.onFailure { err ->
                 Log.e(TAG, "Failed to attach in-game menu layer", err)
             }
@@ -311,9 +333,7 @@ class InGameMenuLayer(
     fun maybeRequestUnbufferedTouch(event: MotionEvent) {
         if (!controlsConfig.unbufferedTouchEnabled) return
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-            runCatching {
-                activity.window?.decorView?.requestUnbufferedDispatch(event)
-            }
+            runCatching { activity.window?.decorView?.requestUnbufferedDispatch(event) }
         }
     }
 
@@ -342,7 +362,7 @@ class InGameMenuLayer(
             rebuildHudWidgets()
             rebuildVirtualKeys()
             updateEditBanner()
-            activePlayers.forEach { (mp, _, _) -> runCatching { mp.start() } }
+            resumeVisibleVideos()
             startLoops()
             rootLayer?.post {
                 rootLayer?.bringToFront()
@@ -358,9 +378,10 @@ class InGameMenuLayer(
     }
 
     fun onPause() {
+        releaseAllActiveKeys()
         handler.removeCallbacks(hudTickRunnable)
         Choreographer.getInstance().removeFrameCallback(frameCallback)
-        activePlayers.forEach { (mp, _, _) -> runCatching { if (mp.isPlaying) mp.pause() } }
+        activePlayers.forEach { entry -> runCatching { if (entry.player.isPlaying) entry.player.pause() } }
     }
 
     fun closePanel(): Boolean {
@@ -375,6 +396,7 @@ class InGameMenuLayer(
         if (isPanelOpen) {
             closePanel()
         } else {
+            releaseAllActiveKeys()
             if (hudEditMode || keysEditMode) {
                 exitEditModes()
             }
@@ -389,6 +411,7 @@ class InGameMenuLayer(
     }
 
     fun detach() {
+        releaseAllActiveKeys()
         onPause()
         releaseVideoPlayers()
         liveFpsViews.clear()
@@ -399,8 +422,7 @@ class InGameMenuLayer(
         dynamicTextViews.clear()
         runCatching {
             rootLayer?.removeOnLayoutChangeListener(layoutListener)
-            val parent = rootLayer?.parent as? ViewGroup
-            parent?.removeView(rootLayer)
+            (rootLayer?.parent as? ViewGroup)?.removeView(rootLayer)
         }
         rootLayer = null
         hudLayer = null
@@ -411,8 +433,6 @@ class InGameMenuLayer(
         panelBackdrop = null
         panelShell = null
         panelBodyHost = null
-        contentScroll = null
-        contentColumn = null
         lastUseTopTabs = null
         isAttached = false
         isPanelOpen = false
@@ -427,9 +447,41 @@ class InGameMenuLayer(
         Choreographer.getInstance().postFrameCallback(frameCallback)
     }
 
+    private fun resumeVisibleVideos() {
+        if (hudLayer?.visibility != View.VISIBLE) return
+        activePlayers.forEach { entry ->
+            val w = activeProfile.hudWidgets.firstOrNull { it.id == entry.widgetId }
+            if (w != null && w.enabled && w.mediaPlaying) {
+                runCatching { entry.player.start() }
+            }
+        }
+    }
+
     private fun releaseVideoPlayers() {
-        activePlayers.forEach { (p, _, _) -> runCatching { p.stop(); p.release() } }
+        activePlayers.forEach { entry -> runCatching { entry.player.stop(); entry.player.release() } }
         activePlayers.clear()
+    }
+
+    private fun releaseAllActiveKeys() {
+        repeatRunnables.values.forEach { handler.removeCallbacks(it) }
+        repeatRunnables.clear()
+        heldKeyCodes.values.forEach { codes ->
+            codes.asReversed().forEach { dispatchVirtualKey(it, KeyEvent.ACTION_UP) }
+        }
+        heldKeyCodes.clear()
+        if (toggledKeys.isNotEmpty()) {
+            val layer = keysLayer
+            toggledKeys.clear()
+            if (layer != null) {
+                for (i in 0 until layer.childCount) {
+                    val v = layer.getChildAt(i)
+                    val cfg = v.tag as? VirtualKeyButton ?: continue
+                    if (cfg.resolvedBehavior() == KeyBehavior.TOGGLE) {
+                        v.background = keycapDrawable(cfg, active = false)
+                    }
+                }
+            }
+        }
     }
 
     private fun loadPrefs() {
@@ -508,11 +560,10 @@ class InGameMenuLayer(
             isFocusable = false
         }
 
-        val fabSizePx = dp(sizeDp)
         val fab = MenuFabView(activity).apply {
-            layoutParams = FrameLayout.LayoutParams(fabSizePx, fabSizePx)
+            layoutParams = FrameLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
             alpha = btnOpacity
-            contentDescription = "BedrockCraft Menu"
+            contentDescription = "Кукурузный Лаунчер"
             setOnTouchListener { v, event -> handleButtonTouch(v, event) }
         }
 
@@ -531,14 +582,7 @@ class InGameMenuLayer(
         }
 
         val shell = buildPanelShell()
-        backdrop.addView(
-            shell,
-            FrameLayout.LayoutParams(
-                dp(480),
-                dp(300),
-                Gravity.CENTER
-            )
-        )
+        backdrop.addView(shell, FrameLayout.LayoutParams(dp(490), dp(310), Gravity.CENTER))
 
         root.addView(hud)
         root.addView(keys)
@@ -568,15 +612,13 @@ class InGameMenuLayer(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             visibility = View.GONE
-            background = rectDrawable(0xEE18181C.toInt(), strokeColor = COLOR_AMBER, strokeWidthDp = 1f, radiusDp = 2f)
+            background = rectDrawable(0xEE18181C.toInt(), COLOR_AMBER, 1f, 2f)
             setPadding(dp(10), dp(5), dp(6), dp(5))
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            ).apply {
-                topMargin = dp(8)
-            }
+            ).apply { topMargin = dp(8) }
             isClickable = true
         }
         val label = TextView(activity).apply {
@@ -594,11 +636,7 @@ class InGameMenuLayer(
             exitEditModes()
         }.apply {
             setPadding(dp(10), dp(4), dp(10), dp(4))
-            minHeight = dp(24)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                dp(26)
-            )
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(26))
         }
         bar.addView(label)
         bar.addView(doneBtn)
@@ -607,39 +645,37 @@ class InGameMenuLayer(
 
     private fun updateEditBanner() {
         val bar = editBanner ?: return
-        val lp = bar.layoutParams as? FrameLayout.LayoutParams
-        lp?.topMargin = (safeTop + dp(2)).coerceAtLeast(dp(8))
-        bar.layoutParams = lp
+        (bar.layoutParams as? FrameLayout.LayoutParams)?.let {
+            it.topMargin = (safeTop + dp(2)).coerceAtLeast(dp(8))
+            bar.layoutParams = it
+        }
         when {
             hudEditMode -> {
-                editBannerText?.text = tr("Перетащите элементы HUD", "Drag HUD elements")
+                editBannerText?.text = tr("Перетащите HUD (заблокированные фиксированы)", "Drag HUD (locked items stay fixed)")
                 bar.visibility = View.VISIBLE
                 bar.bringToFront()
             }
             keysEditMode -> {
-                editBannerText?.text = tr("Перетащите клавиши", "Drag virtual keys")
+                editBannerText?.text = tr("Перетащите кнопки", "Drag buttons")
                 bar.visibility = View.VISIBLE
                 bar.bringToFront()
             }
-            else -> {
-                bar.visibility = View.GONE
-            }
+            else -> bar.visibility = View.GONE
         }
     }
 
     // -------------------------------------------------------------------------
-    // Panel shell & responsive layout
+    // Panel shell & responsive 7-section layout
     // -------------------------------------------------------------------------
 
     private fun buildPanelShell(): LinearLayout {
         val shell = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            background = rectDrawable(COLOR_PANEL_BG, strokeColor = COLOR_BORDER, strokeWidthDp = 1f, radiusDp = 2f)
+            background = rectDrawable(COLOR_PANEL_BG, COLOR_BORDER, 1f, 2f)
             isClickable = true
             isFocusable = true
         }
 
-        // Top Bar: BedrockCraft | MC version | Close [X]
         val topBar = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -649,13 +685,13 @@ class InGameMenuLayer(
         }
 
         val accentMark = View(activity).apply {
-            background = rectDrawable(COLOR_MC_GREEN, strokeColor = COLOR_MC_GREEN_LIGHT, strokeWidthDp = 1f, radiusDp = 1f)
+            background = rectDrawable(COLOR_MC_GREEN, COLOR_MC_GREEN_LIGHT, 1f, 1f)
             layoutParams = LinearLayout.LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(8) }
         }
         val brandText = TextView(activity).apply {
-            text = "BedrockCraft"
+            text = "Кукурузный Лаунчер"
             setTextColor(COLOR_TEXT_MAIN)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
             isSingleLine = true
             ellipsize = TextUtils.TruncateAt.END
@@ -664,13 +700,13 @@ class InGameMenuLayer(
             text = "|"
             setTextColor(COLOR_TEXT_DIM)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setPadding(dp(7), 0, dp(7), 0)
+            setPadding(dp(6), 0, dp(6), 0)
             isSingleLine = true
         }
         val versionText = TextView(activity).apply {
             text = "MC $versionLabel"
             setTextColor(COLOR_TEXT_SUB)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             typeface = Typeface.MONOSPACE
             isSingleLine = true
             ellipsize = TextUtils.TruncateAt.END
@@ -678,12 +714,8 @@ class InGameMenuLayer(
         }
         val closeBtn = FrameLayout(activity).apply {
             layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
-            background = rectDrawable(Color.TRANSPARENT, strokeColor = Color.TRANSPARENT, strokeWidthDp = 0f, radiusDp = 2f)
             contentDescription = tr("Закрыть", "Close")
-            addView(
-                MenuIconView(activity, IconKind.CLOSE, COLOR_TEXT_SUB),
-                FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER)
-            )
+            addView(MenuIconView(activity, IconKind.CLOSE, COLOR_TEXT_SUB), FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER))
             setOnClickListener {
                 performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 closePanel()
@@ -727,9 +759,7 @@ class InGameMenuLayer(
             lp.gravity = Gravity.CENTER
             shell.layoutParams = lp
         }
-        if (lastUseTopTabs != spec.useTopTabs) {
-            renderPanel()
-        }
+        if (lastUseTopTabs != spec.useTopTabs) renderPanel()
     }
 
     private fun renderPanel() {
@@ -761,7 +791,6 @@ class InGameMenuLayer(
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
             }
             isVerticalScrollBarEnabled = true
-            isFillViewport = false
         }
         val column = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
@@ -774,35 +803,39 @@ class InGameMenuLayer(
         scroll.addView(column)
         host.addView(scroll)
 
-        contentScroll = scroll
-        contentColumn = column
-
         populateContent(column)
         updateDynamicHudTexts()
     }
 
     private fun tabLabel(tab: MenuTab): String = when (tab) {
         MenuTab.HUD -> "HUD"
-        MenuTab.GAME -> tr("Игровые функции", "Game Features")
-        MenuTab.CONTROLS -> tr("Управление", "Controls")
-        MenuTab.VOICE -> tr("Голосовой чат", "Voice Chat")
-        MenuTab.MORE -> tr("Дополнительно", "More")
+        MenuTab.BUTTONS -> tr("Кнопки", "Buttons")
+        MenuTab.IMAGES -> tr("Изображения", "Images")
+        MenuTab.VIDEOS -> tr("Видео", "Videos")
+        MenuTab.WIDGETS -> tr("Виджеты", "Widgets")
+        MenuTab.VOICE -> "Voice Chat"
+        MenuTab.SETTINGS -> tr("Настройки", "Settings")
     }
 
     private fun tabIcon(tab: MenuTab): IconKind = when (tab) {
         MenuTab.HUD -> IconKind.HUD
-        MenuTab.GAME -> IconKind.GAME
-        MenuTab.CONTROLS -> IconKind.CONTROLS
+        MenuTab.BUTTONS -> IconKind.BUTTONS
+        MenuTab.IMAGES -> IconKind.IMAGES
+        MenuTab.VIDEOS -> IconKind.VIDEOS
+        MenuTab.WIDGETS -> IconKind.WIDGETS
         MenuTab.VOICE -> IconKind.VOICE
-        MenuTab.MORE -> IconKind.MORE
+        MenuTab.SETTINGS -> IconKind.SETTINGS
     }
 
-    private fun buildSidebar(widthPx: Int): LinearLayout {
+    private fun buildSidebar(widthPx: Int): ScrollView {
+        val scroll = ScrollView(activity).apply {
+            setBackgroundColor(COLOR_SIDEBAR_BG)
+            isVerticalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(widthPx, LinearLayout.LayoutParams.MATCH_PARENT)
+        }
         val rail = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(COLOR_SIDEBAR_BG)
             setPadding(0, dp(4), 0, dp(4))
-            layoutParams = LinearLayout.LayoutParams(widthPx, LinearLayout.LayoutParams.MATCH_PARENT)
         }
         for (tab in MenuTab.entries) {
             val active = selectedTab == tab
@@ -810,7 +843,7 @@ class InGameMenuLayer(
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setBackgroundColor(if (active) COLOR_SURFACE_ACTIVE else Color.TRANSPARENT)
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(36))
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(33))
                 isClickable = true
                 setOnClickListener {
                     performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
@@ -820,62 +853,42 @@ class InGameMenuLayer(
                     renderPanel()
                 }
             }
-            val indicator = View(activity).apply {
+            item.addView(View(activity).apply {
                 setBackgroundColor(if (active) COLOR_MC_GREEN_LIGHT else Color.TRANSPARENT)
                 layoutParams = LinearLayout.LayoutParams(dp(3), LinearLayout.LayoutParams.MATCH_PARENT)
-            }
-            val icon = MenuIconView(
-                activity,
-                tabIcon(tab),
-                if (active) COLOR_TEXT_MAIN else COLOR_TEXT_SUB
-            ).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(14), dp(14)).apply {
-                    marginStart = dp(9)
-                    marginEnd = dp(8)
-                }
-            }
-            val label = TextView(activity).apply {
+            })
+            item.addView(MenuIconView(activity, tabIcon(tab), if (active) COLOR_TEXT_MAIN else COLOR_TEXT_SUB), LinearLayout.LayoutParams(dp(13), dp(13)).apply {
+                marginStart = dp(9); marginEnd = dp(8)
+            })
+            item.addView(TextView(activity).apply {
                 text = tabLabel(tab)
                 setTextColor(if (active) COLOR_TEXT_MAIN else COLOR_TEXT_SUB)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                 typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
                 isSingleLine = true
                 ellipsize = TextUtils.TruncateAt.END
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginEnd = dp(6)
-                }
-            }
-            item.addView(indicator)
-            item.addView(icon)
-            item.addView(label)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
+            })
             rail.addView(item)
         }
-        return rail
+        scroll.addView(rail)
+        return scroll
     }
 
     private fun buildTopTabStrip(): HorizontalScrollView {
         val hsv = HorizontalScrollView(activity).apply {
             isHorizontalScrollBarEnabled = false
             setBackgroundColor(COLOR_SIDEBAR_BG)
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(36))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(34))
         }
-        val row = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        }
+        val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
         for (tab in MenuTab.entries) {
             val active = selectedTab == tab
             val tabBox = LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
                 setBackgroundColor(if (active) COLOR_SURFACE_ACTIVE else Color.TRANSPARENT)
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.MATCH_PARENT
-                )
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(34))
                 isClickable = true
                 setOnClickListener {
                     performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
@@ -888,26 +901,22 @@ class InGameMenuLayer(
             val inner = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(10), 0, dp(10), 0)
+                setPadding(dp(9), 0, dp(9), 0)
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 0, 1f)
             }
-            inner.addView(
-                MenuIconView(activity, tabIcon(tab), if (active) COLOR_TEXT_MAIN else COLOR_TEXT_SUB),
-                LinearLayout.LayoutParams(dp(13), dp(13)).apply { marginEnd = dp(6) }
-            )
+            inner.addView(MenuIconView(activity, tabIcon(tab), if (active) COLOR_TEXT_MAIN else COLOR_TEXT_SUB), LinearLayout.LayoutParams(dp(12), dp(12)).apply { marginEnd = dp(5) })
             inner.addView(TextView(activity).apply {
                 text = tabLabel(tab)
                 setTextColor(if (active) COLOR_TEXT_MAIN else COLOR_TEXT_SUB)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                 typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
                 isSingleLine = true
             })
-            val underline = View(activity).apply {
+            tabBox.addView(inner)
+            tabBox.addView(View(activity).apply {
                 setBackgroundColor(if (active) COLOR_MC_GREEN_LIGHT else Color.TRANSPARENT)
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(2))
-            }
-            tabBox.addView(inner)
-            tabBox.addView(underline)
+            })
             row.addView(tabBox)
         }
         hsv.addView(row)
@@ -915,7 +924,7 @@ class InGameMenuLayer(
     }
 
     // -------------------------------------------------------------------------
-    // Content routing (only selected section OR its detail sub-view)
+    // Content routing
     // -------------------------------------------------------------------------
 
     private fun populateContent(col: LinearLayout) {
@@ -923,8 +932,7 @@ class InGameMenuLayer(
         if (page != null) {
             when (page) {
                 is DetailPage.HudProfiles -> buildHudProfilesDetail(col)
-                is DetailPage.HudWidgets -> buildHudWidgetsDetail(col)
-                is DetailPage.HudWidgetSettings -> buildHudWidgetSettingsDetail(col, page.widgetId)
+                is DetailPage.HudWidgetSettings -> buildHudWidgetSettingsDetail(col, page.widgetId, page.backTab)
                 is DetailPage.FeatureFps -> buildFeatureFpsDetail(col)
                 is DetailPage.FeatureCps -> buildFeatureCpsDetail(col)
                 is DetailPage.FeatureTimer -> buildFeatureTimerDetail(col)
@@ -934,30 +942,28 @@ class InGameMenuLayer(
                 is DetailPage.KeyPresets -> buildKeyPresetsDetail(col)
                 is DetailPage.KeyList -> buildKeyListDetail(col)
                 is DetailPage.KeySettings -> buildKeySettingsDetail(col, page.keyId)
+                is DetailPage.About -> buildAboutDetail(col)
             }
             return
         }
 
         when (selectedTab) {
             MenuTab.HUD -> buildHudTab(col)
-            MenuTab.GAME -> buildGameTab(col)
-            MenuTab.CONTROLS -> buildControlsTab(col)
+            MenuTab.BUTTONS -> buildButtonsTab(col)
+            MenuTab.IMAGES -> buildMediaTab(col, isVideo = false)
+            MenuTab.VIDEOS -> buildMediaTab(col, isVideo = true)
+            MenuTab.WIDGETS -> buildWidgetsTab(col)
             MenuTab.VOICE -> buildVoiceTab(col)
-            MenuTab.MORE -> buildMoreTab(col)
+            MenuTab.SETTINGS -> buildSettingsTab(col)
         }
     }
 
-    // --- Tab 1: HUD ----------------------------------------------------------
+    // --- 1. HUD --------------------------------------------------------------
 
     private fun buildHudTab(col: LinearLayout) {
         addSectionHeader(col, "HUD")
 
-        addToggleRow(
-            col,
-            title = tr("HUD в игре", "In-game HUD"),
-            subtitle = tr("Показывать активные виджеты поверх игры", "Show active widgets over gameplay"),
-            checked = activeProfile.showInGameHud
-        ) {
+        addToggleRow(col, tr("HUD в игре", "In-game HUD"), tr("Показать или скрыть все слои", "Show or hide all HUD layers"), activeProfile.showInGameHud) {
             activeProfile = activeProfile.copy(showInGameHud = !activeProfile.showInGameHud)
             AppearanceStore.saveProfile(activity.applicationContext, activeProfile)
             rebuildHudWidgets()
@@ -965,19 +971,12 @@ class InGameMenuLayer(
         }
 
         val enabledCount = activeProfile.hudWidgets.count { it.enabled }
-        val totalCount = activeProfile.hudWidgets.size
-        val canEditPlacement = activeProfile.showInGameHud && enabledCount > 0
-
         addActionRow(
             col,
-            title = tr("Расположение элементов", "Edit element layout"),
-            subtitle = if (canEditPlacement) {
-                tr("Закроет меню для перетаскивания по экрану", "Close menu to drag widgets on screen")
-            } else {
-                tr("Включите HUD и хотя бы один элемент", "Enable HUD and at least one element")
-            },
+            title = tr("Расположение элементов", "Edit layout"),
+            subtitle = tr("Перетаскивание любых элементов прямо в игре", "Drag unlocked elements anywhere on screen"),
             trailingIcon = IconKind.MOVE,
-            enabled = canEditPlacement
+            enabled = activeProfile.showInGameHud && enabledCount > 0
         ) {
             hudEditMode = true
             keysEditMode = false
@@ -986,23 +985,16 @@ class InGameMenuLayer(
             updateEditBanner()
         }
 
-        addNavRow(
-            col,
-            title = tr("Профиль HUD", "HUD profile"),
-            value = activeProfile.name
-        ) {
+        addNavRow(col, tr("Профиль HUD", "HUD profile"), activeProfile.name) {
             detailPage = DetailPage.HudProfiles
             renderPanel()
         }
 
-        addNavRow(
+        addActionRow(
             col,
-            title = tr("Элементы и размер", "Elements & sizing"),
-            value = "$enabledCount / $totalCount"
-        ) {
-            detailPage = DetailPage.HudWidgets
-            renderPanel()
-        }
+            title = tr("Открыть полный редактор", "Open full HUD editor"),
+            subtitle = tr("Слои, импорт фото/видео, каталог клавиш", "Layers, gallery media & key catalog")
+        ) { openLauncher() }
     }
 
     private fun buildHudProfilesDetail(col: LinearLayout) {
@@ -1010,12 +1002,15 @@ class InGameMenuLayer(
         val profiles = AppearanceStore.loadAll(activity.applicationContext)
         for (prof in profiles) {
             val isCurrent = prof.id == activeProfile.id
-            val enabledWidgets = prof.hudWidgets.count { it.enabled }
             addRowContainer(col, onClick = {
                 if (!isCurrent) {
                     AppearanceStore.setActive(activity.applicationContext, prof.id)
                     activeProfile = AppearanceStore.getActive(activity.applicationContext)
+                    controlsConfig = GameControlsStore.load(activity.applicationContext)
+                    toggledKeys.clear()
+                    releaseAllActiveKeys()
                     rebuildHudWidgets()
+                    rebuildVirtualKeys()
                 }
                 detailPage = null
                 renderPanel()
@@ -1025,349 +1020,24 @@ class InGameMenuLayer(
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 }
                 info.addView(rowTitleText(prof.name, bold = isCurrent))
-                info.addView(rowSubtitleText(tr("Элементов: $enabledWidgets из ${prof.hudWidgets.size}", "Elements: $enabledWidgets of ${prof.hudWidgets.size}")))
+                val keyCnt = prof.virtualControls?.buttons?.size ?: controlsConfig.buttons.size
+                info.addView(rowSubtitleText(tr("Элементов: ${prof.hudWidgets.size} · Кнопок: $keyCnt", "Elements: ${prof.hudWidgets.size} · Keys: $keyCnt")))
                 addView(info)
-                addView(makeStatusTag(if (isCurrent) tr("АКТИВЕН", "ACTIVE") else tr("ВЫБРАТЬ", "SELECT"), active = isCurrent))
+                addView(makeStatusTag(if (isCurrent) tr("АКТИВЕН", "ACTIVE") else tr("ВЫБРАТЬ", "SELECT"), isCurrent))
             }
         }
     }
 
-    private fun buildHudWidgetsDetail(col: LinearLayout) {
-        addBackHeader(col, tr("Элементы HUD", "HUD elements"))
-        if (activeProfile.hudWidgets.isEmpty()) {
-            addNoteRow(col, tr("В этом профиле нет виджетов. Добавьте их в лаунчере.", "No widgets in this profile. Add them in the launcher."))
-            return
-        }
-        for (w in activeProfile.hudWidgets) {
-            addRowContainer(col, onClick = {
-                detailPage = DetailPage.HudWidgetSettings(w.id)
-                renderPanel()
-            }) {
-                val info = LinearLayout(activity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                        marginEnd = dp(8)
-                    }
-                }
-                info.addView(rowTitleText(widgetDisplayName(w)))
-                val scalePct = (w.scale * 100f).roundToInt()
-                val opPct = (w.opacity * 100f).roundToInt()
-                info.addView(rowSubtitleText("${scalePct}% · ${tr("прозр.", "op.")} ${opPct}%"))
-                addView(info)
-                addView(makeToggleSwitch(w.enabled) {
-                    updateWidget(w.id) { it.copy(enabled = !it.enabled) }
-                    renderPanel()
-                }.apply {
-                    layoutParams = LinearLayout.LayoutParams(dp(44), dp(22)).apply { marginEnd = dp(6) }
-                })
-                addView(MenuIconView(activity, IconKind.CHEVRON, COLOR_TEXT_DIM), LinearLayout.LayoutParams(dp(12), dp(12)))
-            }
-        }
-    }
+    // --- 2. Buttons ----------------------------------------------------------
 
-    private fun buildHudWidgetSettingsDetail(col: LinearLayout, widgetId: String) {
-        val w = activeProfile.hudWidgets.firstOrNull { it.id == widgetId }
-        if (w == null) {
-            detailPage = DetailPage.HudWidgets
-            buildHudWidgetsDetail(col)
-            return
-        }
-        addBackHeader(col, widgetDisplayName(w)) {
-            detailPage = DetailPage.HudWidgets
-            renderPanel()
-        }
+    private fun buildButtonsTab(col: LinearLayout) {
+        addSectionHeader(col, tr("Кнопки", "Buttons"))
 
-        addToggleRow(col, tr("Показывать элемент", "Visible"), null, w.enabled) {
-            updateWidget(w.id) { it.copy(enabled = !it.enabled) }
-            renderPanel()
-        }
-
-        addSliderRow(
-            col,
-            title = tr("Масштаб", "Scale"),
-            valueText = "${(w.scale * 100f).roundToInt()}%",
-            max = 170,
-            progress = ((w.scale - 0.5f) * 100f).roundToInt().coerceIn(0, 170),
-            formatValue = { "${50 + it}%" },
-            onChanged = { v, commit ->
-                val newScale = (0.5f + v / 100f).coerceIn(0.5f, 2.2f)
-                updateWidget(w.id, persist = commit) { it.copy(scale = newScale) }
-            }
-        )
-
-        addSliderRow(
-            col,
-            title = tr("Прозрачность", "Opacity"),
-            valueText = "${(w.opacity * 100f).roundToInt()}%",
-            max = 85,
-            progress = ((w.opacity - 0.15f) * 100f).roundToInt().coerceIn(0, 85),
-            formatValue = { "${15 + it}%" },
-            onChanged = { v, commit ->
-                val newOp = (0.15f + v / 100f).coerceIn(0.15f, 1.0f)
-                updateWidget(w.id, persist = commit) { it.copy(opacity = newOp) }
-            }
-        )
-
-        addSliderRow(
-            col,
-            title = tr("Фон подложки", "Background opacity"),
-            valueText = "${(w.bgAlpha * 100f).roundToInt()}%",
-            max = 100,
-            progress = (w.bgAlpha * 100f).roundToInt().coerceIn(0, 100),
-            formatValue = { "$it%" },
-            onChanged = { v, commit ->
-                val newAlpha = (v / 100f).coerceIn(0f, 1f)
-                updateWidget(w.id, persist = commit) { it.copy(bgAlpha = newAlpha) }
-            }
-        )
-
-        addActionRow(
-            col,
-            title = tr("Сбросить позицию", "Reset position"),
-            subtitle = "X ${(w.xFraction * 100).roundToInt()}% · Y ${(w.yFraction * 100).roundToInt()}%"
-        ) {
-            updateWidget(w.id) { it.copy(xFraction = 0.04f, yFraction = 0.08f) }
-            renderPanel()
-        }
-    }
-
-    // --- Tab 2: Game Features ------------------------------------------------
-
-    private fun buildGameTab(col: LinearLayout) {
-        addSectionHeader(col, tr("Игровые функции", "Game features"))
-
-        // FPS
-        val fpsWidget = findWidget(HudWidgetType.FPS)
-        addFeatureMetricRow(
-            col,
-            title = "FPS",
-            metricText = if (measuredFps > 0) "$measuredFps" else "—",
-            metricSink = liveFpsViews,
-            widgetEnabled = fpsWidget?.enabled ?: false,
-            onToggle = { toggleOrAddWidget(HudWidgetType.FPS) },
-            onOpenDetail = {
-                detailPage = DetailPage.FeatureFps
-                renderPanel()
-            }
-        )
-
-        // CPS
-        val cpsWidget = findWidget(HudWidgetType.CPS)
-        addFeatureMetricRow(
-            col,
-            title = "CPS",
-            metricText = InGameMenuMetrics.formatCps(currentCps(), maxCps),
-            metricSink = liveCpsViews,
-            widgetEnabled = cpsWidget?.enabled ?: false,
-            onToggle = { toggleOrAddWidget(HudWidgetType.CPS) },
-            onOpenDetail = {
-                detailPage = DetailPage.FeatureCps
-                renderPanel()
-            }
-        )
-
-        // Timer
-        val timerWidget = findWidget(HudWidgetType.TIMER)
-        addFeatureMetricRow(
-            col,
-            title = tr("Таймер", "Timer"),
-            metricText = InGameMenuMetrics.formatTimer(currentTimerSeconds()),
-            metricSink = liveTimerViews,
-            widgetEnabled = timerWidget?.enabled ?: false,
-            onToggle = { toggleOrAddWidget(HudWidgetType.TIMER) },
-            onOpenDetail = {
-                detailPage = DetailPage.FeatureTimer
-                renderPanel()
-            }
-        )
-
-        // Clock
-        val clockWidget = findWidget(HudWidgetType.CLOCK)
-        addFeatureMetricRow(
-            col,
-            title = tr("Часы", "Clock"),
-            metricText = clockFmt.format(Date()),
-            metricSink = liveClockViews,
-            widgetEnabled = clockWidget?.enabled ?: false,
-            onToggle = { toggleOrAddWidget(HudWidgetType.CLOCK) },
-            onOpenDetail = {
-                detailPage = DetailPage.FeatureClock
-                renderPanel()
-            }
-        )
-
-        // Honest native-hook-dependent items (present in AppearanceProfile model)
-        addFeatureMetricRow(
-            col,
-            title = tr("Координаты (XYZ)", "Coordinates (XYZ)"),
-            metricText = "—",
-            metricSink = null,
-            widgetEnabled = findWidget(HudWidgetType.COORDS)?.enabled ?: false,
-            onToggle = { toggleOrAddWidget(HudWidgetType.COORDS) },
-            onOpenDetail = {
-                detailPage = DetailPage.FeatureHookInfo(HudWidgetType.COORDS)
-                renderPanel()
-            }
-        )
-
-        addFeatureMetricRow(
-            col,
-            title = tr("Пинг (Ping)", "Ping"),
-            metricText = "—",
-            metricSink = null,
-            widgetEnabled = findWidget(HudWidgetType.PING)?.enabled ?: false,
-            onToggle = { toggleOrAddWidget(HudWidgetType.PING) },
-            onOpenDetail = {
-                detailPage = DetailPage.FeatureHookInfo(HudWidgetType.PING)
-                renderPanel()
-            }
-        )
-
-        // Extra user widgets (custom text, image, video, shape, voice indicator)
-        val extraCount = activeProfile.hudWidgets.count {
-            it.type in setOf(
-                HudWidgetType.CUSTOM_TEXT,
-                HudWidgetType.IMAGE_WIDGET,
-                HudWidgetType.VIDEO_WIDGET,
-                HudWidgetType.SHAPE,
-                HudWidgetType.VOICE_INDICATOR
-            )
-        }
-        if (extraCount > 0) {
-            addNavRow(
-                col,
-                title = tr("Медиа и фигуры", "Media & shapes"),
-                value = "$extraCount"
-            ) {
-                detailPage = DetailPage.HudWidgets
-                renderPanel()
-            }
-        }
-    }
-
-    private fun buildFeatureFpsDetail(col: LinearLayout) {
-        addBackHeader(col, "FPS")
-        addReadoutRow(col, tr("Текущее значение", "Current"), if (measuredFps > 0) "$measuredFps" else "—", liveFpsViews)
-        addNoteRow(col, tr("Измеряется через Choreographer внутри окна Minecraft.", "Measured via Choreographer inside the Minecraft window."))
-        val w = findWidget(HudWidgetType.FPS)
-        addToggleRow(col, tr("Показывать в HUD", "Show on HUD"), null, w?.enabled ?: false) {
-            toggleOrAddWidget(HudWidgetType.FPS)
-        }
-        if (w != null) {
-            addNavRow(col, tr("Размер и прозрачность", "Size & opacity"), "${(w.scale * 100).roundToInt()}%") {
-                detailPage = DetailPage.HudWidgetSettings(w.id)
-                renderPanel()
-            }
-        }
-    }
-
-    private fun buildFeatureCpsDetail(col: LinearLayout) {
-        addBackHeader(col, "CPS")
-        addReadoutRow(col, tr("Текущий | макс.", "Current | max"), InGameMenuMetrics.formatCps(currentCps(), maxCps), liveCpsViews)
-        addReadoutRow(col, tr("Всего нажатий", "Total taps"), "$totalClicks", liveClicksViews)
-        addActionRow(col, tr("Сбросить CPS", "Reset CPS"), null) {
-            clickTimestamps.clear()
-            maxCps = 0
-            totalClicks = 0L
-            updateDynamicHudTexts()
-        }
-        val w = findWidget(HudWidgetType.CPS)
-        addToggleRow(col, tr("Показывать в HUD", "Show on HUD"), null, w?.enabled ?: false) {
-            toggleOrAddWidget(HudWidgetType.CPS)
-        }
-        if (w != null) {
-            addNavRow(col, tr("Размер и прозрачность", "Size & opacity"), "${(w.scale * 100).roundToInt()}%") {
-                detailPage = DetailPage.HudWidgetSettings(w.id)
-                renderPanel()
-            }
-        }
-    }
-
-    private fun buildFeatureTimerDetail(col: LinearLayout) {
-        addBackHeader(col, tr("Таймер", "Timer"))
-        addReadoutRow(col, tr("Время сессии", "Session time"), InGameMenuMetrics.formatTimer(currentTimerSeconds()), liveTimerViews)
-        addButtonsRow(
-            col,
-            listOf(
-                Triple(if (timerRunning) tr("Пауза", "Pause") else tr("Старт", "Start"), true) {
-                    val now = SystemClock.uptimeMillis()
-                    if (timerRunning) {
-                        timerElapsedBaseMs += (now - timerStartedAtMs)
-                        timerRunning = false
-                    } else {
-                        timerStartedAtMs = now
-                        timerRunning = true
-                    }
-                    renderPanel()
-                },
-                Triple(tr("Сбросить", "Reset"), false) {
-                    timerElapsedBaseMs = 0L
-                    timerStartedAtMs = SystemClock.uptimeMillis()
-                    updateDynamicHudTexts()
-                }
-            )
-        )
-        val w = findWidget(HudWidgetType.TIMER)
-        addToggleRow(col, tr("Показывать в HUD", "Show on HUD"), null, w?.enabled ?: false) {
-            toggleOrAddWidget(HudWidgetType.TIMER)
-        }
-        if (w != null) {
-            addNavRow(col, tr("Размер и прозрачность", "Size & opacity"), "${(w.scale * 100).roundToInt()}%") {
-                detailPage = DetailPage.HudWidgetSettings(w.id)
-                renderPanel()
-            }
-        }
-    }
-
-    private fun buildFeatureClockDetail(col: LinearLayout) {
-        addBackHeader(col, tr("Часы", "Clock"))
-        addReadoutRow(col, tr("Системное время", "System time"), clockFmt.format(Date()), liveClockViews)
-        val w = findWidget(HudWidgetType.CLOCK)
-        addToggleRow(col, tr("Показывать в HUD", "Show on HUD"), null, w?.enabled ?: false) {
-            toggleOrAddWidget(HudWidgetType.CLOCK)
-        }
-        if (w != null) {
-            addNavRow(col, tr("Размер и прозрачность", "Size & opacity"), "${(w.scale * 100).roundToInt()}%") {
-                detailPage = DetailPage.HudWidgetSettings(w.id)
-                renderPanel()
-            }
-        }
-    }
-
-    private fun buildFeatureHookDetail(col: LinearLayout, type: HudWidgetType) {
-        val title = if (type == HudWidgetType.COORDS) tr("Координаты (XYZ)", "Coordinates (XYZ)") else tr("Пинг (Ping)", "Ping")
-        addBackHeader(col, title)
-        val note = if (type == HudWidgetType.COORDS) {
-            tr(
-                "Точные координаты игрока внутри мира требуют нативного C++ хука Bedrock, который пока не встроен в эту сборку.",
-                "Live player coordinates require a native Bedrock C++ hook not bundled in this build."
-            )
-        } else {
-            tr(
-                "Измерение пинга до активного сервера требует нативного сетевого хука Bedrock, который пока не встроен.",
-                "Live server ping requires a native Bedrock network hook not bundled in this build."
-            )
-        }
-        addNoteRow(col, note)
-        val w = findWidget(type)
-        addToggleRow(col, tr("Метка-заглушка в HUD", "HUD placeholder tag"), null, w?.enabled ?: false) {
-            toggleOrAddWidget(type)
-        }
-    }
-
-    // --- Tab 3: Controls -----------------------------------------------------
-
-    private fun buildControlsTab(col: LinearLayout) {
-        addSectionHeader(col, tr("Управление", "Controls"))
-
-        addToggleRow(
-            col,
-            title = tr("Виртуальные клавиши", "Virtual keys"),
-            subtitle = tr("Прямая отправка KeyEvent в игру", "Direct KeyEvent dispatch to game"),
-            checked = controlsConfig.enabled
-        ) {
+        addToggleRow(col, tr("Виртуальные кнопки", "Virtual buttons"), tr("Передают KeyEvent прямо в окно игры", "Dispatches real KeyEvents to game"), controlsConfig.enabled) {
             val next = !controlsConfig.enabled
+            releaseAllActiveKeys()
             controlsConfig = GameControlsStore.save(activity.applicationContext, controlsConfig.copy(enabled = next))
+            AppearanceStore.syncControlsToActiveProfile(activity.applicationContext, controlsConfig)
             if (!next) keysEditMode = false
             rebuildVirtualKeys()
             updateEditBanner()
@@ -1376,12 +1046,8 @@ class InGameMenuLayer(
 
         addActionRow(
             col,
-            title = tr("Переместить клавиши", "Move keys"),
-            subtitle = if (controlsConfig.enabled) {
-                tr("Закроет меню для перетаскивания", "Close menu to drag keycaps")
-            } else {
-                tr("Сначала включите виртуальные клавиши", "Enable virtual keys first")
-            },
+            title = tr("Переместить кнопки", "Move buttons"),
+            subtitle = tr("Заблокированные кнопки остаются на месте", "Locked buttons stay fixed"),
             trailingIcon = IconKind.MOVE,
             enabled = controlsConfig.enabled
         ) {
@@ -1392,102 +1058,37 @@ class InGameMenuLayer(
             updateEditBanner()
         }
 
-        addToggleRow(
-            col,
-            title = tr("Сырой ввод (Unbuffered)", "Unbuffered touch"),
-            subtitle = tr("Снижает задержку касаний", "Lower touch input latency"),
-            checked = controlsConfig.unbufferedTouchEnabled
-        ) {
-            controlsConfig = GameControlsStore.save(
-                activity.applicationContext,
-                controlsConfig.copy(unbufferedTouchEnabled = !controlsConfig.unbufferedTouchEnabled)
-            )
+        addToggleRow(col, tr("Сырой ввод (Unbuffered)", "Unbuffered touch"), tr("Меньше задержка касаний", "Lower touch latency"), controlsConfig.unbufferedTouchEnabled) {
+            controlsConfig = GameControlsStore.save(activity.applicationContext, controlsConfig.copy(unbufferedTouchEnabled = !controlsConfig.unbufferedTouchEnabled))
+            AppearanceStore.syncControlsToActiveProfile(activity.applicationContext, controlsConfig)
             renderPanel()
         }
 
-        addNavRow(
-            col,
-            title = tr("Кнопка меню", "Menu button"),
-            value = "${sizeDp}dp · ${(btnOpacity * 100).roundToInt()}%"
-        ) {
-            detailPage = DetailPage.MenuButtonSettings
-            renderPanel()
-        }
-
-        addNavRow(
-            col,
-            title = tr("Раскладка клавиш", "Key presets"),
-            value = "${controlsConfig.buttons.size}"
-        ) {
+        addNavRow(col, tr("Пресеты раскладки", "Layout presets"), "${controlsConfig.buttons.size}") {
             detailPage = DetailPage.KeyPresets
             renderPanel()
         }
 
-        val visibleCount = controlsConfig.buttons.count { it.visible }
-        addNavRow(
-            col,
-            title = tr("Список клавиш", "Keys list"),
-            value = "$visibleCount / ${controlsConfig.buttons.size}"
-        ) {
+        val vis = controlsConfig.buttons.count { it.visible }
+        addNavRow(col, tr("Список кнопок", "Buttons list"), "$vis / ${controlsConfig.buttons.size}") {
             detailPage = DetailPage.KeyList
             renderPanel()
         }
     }
 
-    private fun buildMenuButtonDetail(col: LinearLayout) {
-        addBackHeader(col, tr("Кнопка меню", "Menu button"))
-
-        addSectionHeader(col, tr("Угол экрана", "Screen corner"))
-        addButtonsRow(
-            col,
-            listOf(
-                Triple("TL", false) { xFraction = 0f; yFraction = 0f; applyButtonBounds(); savePrefs() },
-                Triple("TR", false) { xFraction = 1f; yFraction = 0f; applyButtonBounds(); savePrefs() },
-                Triple("BL", false) { xFraction = 0f; yFraction = 1f; applyButtonBounds(); savePrefs() },
-                Triple("BR", false) { xFraction = 1f; yFraction = 1f; applyButtonBounds(); savePrefs() }
-            )
-        )
-
-        addSliderRow(
-            col,
-            title = tr("Размер кнопки", "Button size"),
-            valueText = "${sizeDp}dp",
-            max = MAX_SIZE_DP - MIN_SIZE_DP,
-            progress = (sizeDp - MIN_SIZE_DP).coerceIn(0, MAX_SIZE_DP - MIN_SIZE_DP),
-            formatValue = { "${MIN_SIZE_DP + it}dp" },
-            onChanged = { v, commit ->
-                sizeDp = MIN_SIZE_DP + v
-                applyButtonBounds()
-                if (commit) savePrefs()
-            }
-        )
-
-        addSliderRow(
-            col,
-            title = tr("Прозрачность кнопки", "Button opacity"),
-            valueText = "${(btnOpacity * 100).roundToInt()}%",
-            max = 75,
-            progress = ((btnOpacity - MIN_OPACITY) * 100f).roundToInt().coerceIn(0, 75),
-            formatValue = { "${((MIN_OPACITY + it / 100f) * 100).roundToInt()}%" },
-            onChanged = { v, commit ->
-                btnOpacity = (MIN_OPACITY + v / 100f).coerceIn(MIN_OPACITY, 1f)
-                menuButton?.alpha = btnOpacity
-                if (commit) savePrefs()
-            }
-        )
-    }
-
     private fun buildKeyPresetsDetail(col: LinearLayout) {
-        addBackHeader(col, tr("Раскладка клавиш", "Key presets"))
+        addBackHeader(col, tr("Пресеты раскладки", "Layout presets"))
         val presets = listOf(
-            Triple("Minimal", tr("Q, F5, HUD (по умолчанию выкл.)", "Q, F5, HUD (disabled by default)"), GameControlsStore.presetMinimal()),
-            Triple("PvP", tr("9 клавиш · Sprint/Sneak toggle · Unbuffered", "9 keys · Sprint/Sneak toggle · Unbuffered"), GameControlsStore.presetPvp()),
-            Triple("Survival", tr("Q, F5, T, HUD, ESC", "Q, F5, T, HUD, ESC"), GameControlsStore.presetSurvival())
+            Triple("Minimal", "Q, F5, HUD", GameControlsStore.presetMinimal()),
+            Triple("PvP", tr("9 кнопок · Sprint/Sneak · Unbuffered", "9 keys · Sprint/Sneak · Unbuffered"), GameControlsStore.presetPvp()),
+            Triple("Survival", "Q, F5, T, HUD, ESC", GameControlsStore.presetSurvival()),
+            Triple("Mini Games", "Space, Sprint, Tab, F5, Q", GameControlsStore.presetMiniGames())
         )
         for ((name, desc, cfg) in presets) {
-            addActionRow(col, title = name, subtitle = desc) {
-                toggledKeys.clear()
+            addActionRow(col, name, desc) {
+                releaseAllActiveKeys()
                 controlsConfig = GameControlsStore.save(activity.applicationContext, cfg)
+                AppearanceStore.syncControlsToActiveProfile(activity.applicationContext, controlsConfig)
                 rebuildVirtualKeys()
                 detailPage = null
                 renderPanel()
@@ -1496,9 +1097,9 @@ class InGameMenuLayer(
     }
 
     private fun buildKeyListDetail(col: LinearLayout) {
-        addBackHeader(col, tr("Список клавиш", "Keys list"))
+        addBackHeader(col, tr("Список кнопок", "Buttons list"))
         if (controlsConfig.buttons.isEmpty()) {
-            addNoteRow(col, tr("Клавиши не настроены.", "No virtual keys configured."))
+            addNoteRow(col, tr("Кнопки не добавлены. Добавьте их в редакторе лаунчера.", "No buttons added. Add them in the launcher editor."))
             return
         }
         for (btn in controlsConfig.buttons) {
@@ -1508,24 +1109,15 @@ class InGameMenuLayer(
             }) {
                 val info = LinearLayout(activity).apply {
                     orientation = LinearLayout.VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                        marginEnd = dp(8)
-                    }
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
                 }
-                info.addView(rowTitleText(btn.label))
-                info.addView(
-                    rowSubtitleText(
-                        "${btn.widthDp}×${btn.heightDp}dp · ${(btn.opacity * 100).roundToInt()}%" +
-                            if (btn.toggleMode) " · Toggle" else ""
-                    )
-                )
+                info.addView(rowTitleText(btn.label + if (btn.locked) " [L]" else ""))
+                info.addView(rowSubtitleText("${btn.resolvedBehavior().label} · ${btn.widthDp}×${btn.heightDp}dp · ${(btn.opacity * 100).roundToInt()}%"))
                 addView(info)
                 addView(makeToggleSwitch(btn.visible) {
                     updateKey(btn.id) { it.copy(visible = !it.visible) }
                     renderPanel()
-                }.apply {
-                    layoutParams = LinearLayout.LayoutParams(dp(44), dp(22)).apply { marginEnd = dp(6) }
-                })
+                }, LinearLayout.LayoutParams(dp(42), dp(22)).apply { marginEnd = dp(6) })
                 addView(MenuIconView(activity, IconKind.CHEVRON, COLOR_TEXT_DIM), LinearLayout.LayoutParams(dp(12), dp(12)))
             }
         }
@@ -1538,7 +1130,7 @@ class InGameMenuLayer(
             buildKeyListDetail(col)
             return
         }
-        addBackHeader(col, tr("Клавиша: ${btn.label}", "Key: ${btn.label}")) {
+        addBackHeader(col, tr("Кнопка: ${btn.label}", "Button: ${btn.label}")) {
             detailPage = DetailPage.KeyList
             renderPanel()
         }
@@ -1547,57 +1139,266 @@ class InGameMenuLayer(
             updateKey(btn.id) { it.copy(visible = !it.visible) }
             renderPanel()
         }
-
+        addToggleRow(col, tr("Блокировать позицию", "Lock position"), null, btn.locked) {
+            updateKey(btn.id) { it.copy(locked = !it.locked) }
+            renderPanel()
+        }
         if (!btn.isHideHudAction) {
-            addToggleRow(col, tr("Удержание (Toggle)", "Toggle mode"), null, btn.toggleMode) {
-                toggledKeys.remove(btn.keyCode)
-                updateKey(btn.id) { it.copy(toggleMode = !it.toggleMode) }
+            addSectionHeader(col, tr("Режим работы", "Behavior"))
+            addButtonsRow(
+                col,
+                KeyBehavior.entries.map { bh ->
+                    Triple(bh.label, btn.resolvedBehavior() == bh) {
+                        releaseAllActiveKeys()
+                        updateKey(btn.id) { it.copy(behavior = bh, toggleMode = bh == KeyBehavior.TOGGLE) }
+                        renderPanel()
+                    }
+                }
+            )
+            if (btn.resolvedBehavior() == KeyBehavior.REPEAT) {
+                addSliderRow(col, tr("Интервал повтора", "Repeat interval"), "${btn.repeatIntervalMs}ms", 470, (btn.repeatIntervalMs - 30).coerceIn(0, 470), { "${30 + it}ms" }) { v, commit ->
+                    updateKey(btn.id, persist = commit) { it.copy(repeatIntervalMs = 30 + v) }
+                }
+            }
+        }
+        if (btn.comboKeyCodes.isNotEmpty()) {
+            addNoteRow(col, tr("Комбо: ", "Combo: ") + btn.comboKeyCodes.joinToString("+") { GameControlsStore.keyNameForCode(it) })
+        }
+        addSliderRow(col, tr("Ширина", "Width"), "${btn.widthDp}dp", 132, (btn.widthDp - 28).coerceIn(0, 132), { "${28 + it}dp" }) { v, commit ->
+            updateKey(btn.id, persist = commit) { it.copy(widthDp = 28 + v) }
+        }
+        addSliderRow(col, tr("Высота", "Height"), "${btn.heightDp}dp", 94, (btn.heightDp - 26).coerceIn(0, 94), { "${26 + it}dp" }) { v, commit ->
+            updateKey(btn.id, persist = commit) { it.copy(heightDp = 26 + v) }
+        }
+        addSliderRow(col, tr("Масштаб", "Scale"), "${(btn.scale * 100).roundToInt()}%", 170, ((btn.scale - 0.5f) * 100).roundToInt().coerceIn(0, 170), { "${50 + it}%" }) { v, commit ->
+            updateKey(btn.id, persist = commit) { it.copy(scale = (0.5f + v / 100f).coerceIn(0.5f, 2.2f)) }
+        }
+        addSliderRow(col, tr("Прозрачность", "Opacity"), "${(btn.opacity * 100).roundToInt()}%", 88, ((btn.opacity - 0.12f) * 100).roundToInt().coerceIn(0, 88), { "${12 + it}%" }) { v, commit ->
+            updateKey(btn.id, persist = commit) { it.copy(opacity = (0.12f + v / 100f).coerceIn(0.12f, 1f)) }
+        }
+    }
+
+    // --- 3 & 4. Images / Videos ---------------------------------------------
+
+    private fun buildMediaTab(col: LinearLayout, isVideo: Boolean) {
+        addSectionHeader(col, if (isVideo) tr("Видео", "Videos") else tr("Изображения", "Images"))
+        val targetType = if (isVideo) HudWidgetType.VIDEO_WIDGET else HudWidgetType.IMAGE_WIDGET
+        val items = activeProfile.hudWidgets.filter { it.type == targetType }
+
+        if (isVideo && items.count { it.enabled && it.mediaPlaying } >= 2) {
+            addNoteRow(col, tr("Внимание: одновременно активны несколько видеодекодеров. Это может повысить расход ОЗУ и батареи.", "Warning: multiple active video decoders may increase RAM/battery use."))
+        }
+
+        if (items.isEmpty()) {
+            addNoteRow(
+                col,
+                if (isVideo) tr("Видео ещё не добавлены. Выберите их из галереи в лаунчере → HUD Editor.", "No videos yet. Pick videos from Gallery inside Launcher → HUD Editor.")
+                else tr("Изображения ещё не добавлены. Выберите их из галереи в лаунчере → HUD Editor.", "No images yet. Pick images from Gallery inside Launcher → HUD Editor.")
+            )
+            addActionRow(col, tr("Открыть HUD Editor в лаунчере", "Open HUD Editor in launcher"), null) { openLauncher() }
+            return
+        }
+
+        for (w in items) {
+            val fileExists = w.mediaPath?.let { File(it).exists() } == true
+            addRowContainer(col, onClick = {
+                detailPage = DetailPage.HudWidgetSettings(w.id, if (isVideo) MenuTab.VIDEOS else MenuTab.IMAGES)
+                renderPanel()
+            }) {
+                val info = LinearLayout(activity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
+                }
+                info.addView(rowTitleText(widgetDisplayName(w) + if (w.locked) " [L]" else ""))
+                val status = buildString {
+                    append(if (fileExists) "${(w.scale * 100).roundToInt()}%" else tr("файл не выбран", "no file"))
+                    append(" · ${(w.opacity * 100).roundToInt()}%")
+                    if (isVideo && fileExists) append(if (w.mediaPlaying) " · Play" else " · Pause")
+                }
+                info.addView(rowSubtitleText(status))
+                addView(info)
+                addView(makeToggleSwitch(w.enabled) {
+                    updateWidget(w.id, persist = true) { it.copy(enabled = !it.enabled) }
+                    renderPanel()
+                }, LinearLayout.LayoutParams(dp(42), dp(22)).apply { marginEnd = dp(6) })
+                addView(MenuIconView(activity, IconKind.CHEVRON, COLOR_TEXT_DIM), LinearLayout.LayoutParams(dp(12), dp(12)))
+            }
+        }
+        addActionRow(col, tr("Добавить из галереи (лаунчер)", "Add from gallery (launcher)"), null) { openLauncher() }
+    }
+
+    private fun buildHudWidgetSettingsDetail(col: LinearLayout, widgetId: String, backTab: MenuTab) {
+        val w = activeProfile.hudWidgets.firstOrNull { it.id == widgetId }
+        if (w == null) {
+            detailPage = null
+            renderPanel()
+            return
+        }
+        addBackHeader(col, widgetDisplayName(w)) {
+            detailPage = null
+            selectedTab = backTab
+            renderPanel()
+        }
+
+        addToggleRow(col, tr("Показывать", "Visible"), null, w.enabled) {
+            updateWidget(w.id, persist = true) { it.copy(enabled = !it.enabled) }
+            renderPanel()
+        }
+        addToggleRow(col, tr("Блокировать позицию", "Lock position"), null, w.locked) {
+            updateWidget(w.id, persist = true) { it.copy(locked = !it.locked) }
+            renderPanel()
+        }
+
+        if (w.type == HudWidgetType.VIDEO_WIDGET) {
+            addButtonsRow(
+                col,
+                listOf(
+                    Triple(if (w.mediaPlaying) tr("Пауза", "Pause") else tr("Старт", "Play"), w.mediaPlaying) {
+                        updateWidget(w.id, persist = true) { it.copy(mediaPlaying = !it.mediaPlaying) }
+                        renderPanel()
+                    },
+                    Triple(if (w.mediaLoop) tr("Повтор", "Loop") else tr("1 раз", "Once"), w.mediaLoop) {
+                        updateWidget(w.id, persist = true) { it.copy(mediaLoop = !it.mediaLoop) }
+                        renderPanel()
+                    },
+                    Triple(if (w.mediaMuted) tr("Без звука", "Muted") else tr("Звук", "Audio"), !w.mediaMuted) {
+                        updateWidget(w.id, persist = true) { it.copy(mediaMuted = !it.mediaMuted) }
+                        renderPanel()
+                    }
+                )
+            )
+            if (!w.mediaMuted) {
+                addSliderRow(col, tr("Громкость", "Volume"), "${(w.mediaVolume * 100).roundToInt()}%", 100, (w.mediaVolume * 100).roundToInt().coerceIn(0, 100), { "$it%" }) { v, commit ->
+                    val vol = (v / 100f).coerceIn(0f, 1f)
+                    updateWidget(w.id, persist = commit) { it.copy(mediaVolume = vol) }
+                }
+            }
+            addToggleRow(col, tr("Автозапуск", "Auto-play"), null, w.mediaAutoPlay) {
+                updateWidget(w.id, persist = true) { it.copy(mediaAutoPlay = !it.mediaAutoPlay) }
                 renderPanel()
             }
         }
 
-        addSliderRow(
-            col,
-            title = tr("Ширина", "Width"),
-            valueText = "${btn.widthDp}dp",
-            max = 90,
-            progress = (btn.widthDp - 30).coerceIn(0, 90),
-            formatValue = { "${30 + it}dp" },
-            onChanged = { v, commit ->
-                updateKey(btn.id, persist = commit) { it.copy(widthDp = 30 + v) }
+        if (w.type == HudWidgetType.IMAGE_WIDGET || w.type == HudWidgetType.VIDEO_WIDGET) {
+            addSliderRow(col, tr("Масштаб обрезки", "Crop zoom"), "${(w.mediaZoom * 100).roundToInt()}%", 200, ((w.mediaZoom - 1f) * 100).roundToInt().coerceIn(0, 200), { "${100 + it}%" }) { v, commit ->
+                updateWidget(w.id, persist = commit) { it.copy(mediaZoom = (1f + v / 100f).coerceIn(1f, 3f)) }
             }
-        )
+        }
 
-        addSliderRow(
-            col,
-            title = tr("Высота", "Height"),
-            valueText = "${btn.heightDp}dp",
-            max = 68,
-            progress = (btn.heightDp - 28).coerceIn(0, 68),
-            formatValue = { "${28 + it}dp" },
-            onChanged = { v, commit ->
-                updateKey(btn.id, persist = commit) { it.copy(heightDp = 28 + v) }
-            }
-        )
-
-        addSliderRow(
-            col,
-            title = tr("Прозрачность", "Opacity"),
-            valueText = "${(btn.opacity * 100).roundToInt()}%",
-            max = 85,
-            progress = ((btn.opacity - 0.15f) * 100f).roundToInt().coerceIn(0, 85),
-            formatValue = { "${15 + it}%" },
-            onChanged = { v, commit ->
-                updateKey(btn.id, persist = commit) { it.copy(opacity = (0.15f + v / 100f).coerceIn(0.15f, 1f)) }
-            }
-        )
+        addSliderRow(col, tr("Масштаб", "Scale"), "${(w.scale * 100).roundToInt()}%", 210, ((w.scale - 0.4f) * 100).roundToInt().coerceIn(0, 210), { "${40 + it}%" }) { v, commit ->
+            updateWidget(w.id, persist = commit) { it.copy(scale = (0.4f + v / 100f).coerceIn(0.4f, 2.5f)) }
+        }
+        addSliderRow(col, tr("Прозрачность", "Opacity"), "${(w.opacity * 100).roundToInt()}%", 90, ((w.opacity - 0.1f) * 100).roundToInt().coerceIn(0, 90), { "${10 + it}%" }) { v, commit ->
+            updateWidget(w.id, persist = commit) { it.copy(opacity = (0.1f + v / 100f).coerceIn(0.1f, 1f)) }
+        }
+        addSliderRow(col, tr("Фон", "BG opacity"), "${(w.bgAlpha * 100).roundToInt()}%", 100, (w.bgAlpha * 100).roundToInt().coerceIn(0, 100), { "$it%" }) { v, commit ->
+            updateWidget(w.id, persist = commit) { it.copy(bgAlpha = (v / 100f).coerceIn(0f, 1f)) }
+        }
+        addActionRow(col, tr("Сбросить позицию", "Reset position"), "X ${(w.xFraction * 100).roundToInt()}% · Y ${(w.yFraction * 100).roundToInt()}%") {
+            updateWidget(w.id, persist = true) { it.copy(xFraction = 0.04f, yFraction = 0.08f) }
+            renderPanel()
+        }
     }
 
-    // --- Tab 4: Voice Chat ---------------------------------------------------
+    // --- 5. Widgets ----------------------------------------------------------
+
+    private fun buildWidgetsTab(col: LinearLayout) {
+        addSectionHeader(col, tr("Виджеты", "Widgets"))
+
+        addFeatureMetricRow(col, "FPS", if (measuredFps > 0) "$measuredFps" else "—", liveFpsViews, findWidget(HudWidgetType.FPS)?.enabled ?: false, { toggleOrAddWidget(HudWidgetType.FPS) }) {
+            detailPage = DetailPage.FeatureFps; renderPanel()
+        }
+        addFeatureMetricRow(col, "CPS", InGameMenuMetrics.formatCps(currentCps(), maxCps), liveCpsViews, findWidget(HudWidgetType.CPS)?.enabled ?: false, { toggleOrAddWidget(HudWidgetType.CPS) }) {
+            detailPage = DetailPage.FeatureCps; renderPanel()
+        }
+        addFeatureMetricRow(col, tr("Таймер", "Timer"), InGameMenuMetrics.formatTimer(currentTimerSeconds()), liveTimerViews, findWidget(HudWidgetType.TIMER)?.enabled ?: false, { toggleOrAddWidget(HudWidgetType.TIMER) }) {
+            detailPage = DetailPage.FeatureTimer; renderPanel()
+        }
+        addFeatureMetricRow(col, tr("Часы", "Clock"), clockFmt.format(Date()), liveClockViews, findWidget(HudWidgetType.CLOCK)?.enabled ?: false, { toggleOrAddWidget(HudWidgetType.CLOCK) }) {
+            detailPage = DetailPage.FeatureClock; renderPanel()
+        }
+        addFeatureMetricRow(col, tr("Координаты (XYZ)", "Coordinates (XYZ)"), "—", null, findWidget(HudWidgetType.COORDS)?.enabled ?: false, { toggleOrAddWidget(HudWidgetType.COORDS) }) {
+            detailPage = DetailPage.FeatureHookInfo(HudWidgetType.COORDS); renderPanel()
+        }
+        addFeatureMetricRow(col, tr("Пинг (Ping)", "Ping"), "—", null, findWidget(HudWidgetType.PING)?.enabled ?: false, { toggleOrAddWidget(HudWidgetType.PING) }) {
+            detailPage = DetailPage.FeatureHookInfo(HudWidgetType.PING); renderPanel()
+        }
+
+        val extras = activeProfile.hudWidgets.filter {
+            it.type in setOf(HudWidgetType.CUSTOM_TEXT, HudWidgetType.SHAPE, HudWidgetType.VOICE_INDICATOR)
+        }
+        for (w in extras) {
+            addRowContainer(col, onClick = {
+                detailPage = DetailPage.HudWidgetSettings(w.id, MenuTab.WIDGETS)
+                renderPanel()
+            }) {
+                addView(rowTitleText(widgetDisplayName(w)).apply { layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) })
+                addView(makeToggleSwitch(w.enabled) {
+                    updateWidget(w.id, persist = true) { it.copy(enabled = !it.enabled) }
+                    renderPanel()
+                }, LinearLayout.LayoutParams(dp(42), dp(22)).apply { marginEnd = dp(6) })
+                addView(MenuIconView(activity, IconKind.CHEVRON, COLOR_TEXT_DIM), LinearLayout.LayoutParams(dp(12), dp(12)))
+            }
+        }
+    }
+
+    private fun buildFeatureFpsDetail(col: LinearLayout) {
+        addBackHeader(col, "FPS")
+        addReadoutRow(col, tr("Текущее", "Current"), if (measuredFps > 0) "$measuredFps" else "—", liveFpsViews)
+        addToggleRow(col, tr("Показывать в HUD", "Show on HUD"), null, findWidget(HudWidgetType.FPS)?.enabled ?: false) { toggleOrAddWidget(HudWidgetType.FPS) }
+        findWidget(HudWidgetType.FPS)?.let { w ->
+            addNavRow(col, tr("Размер и прозрачность", "Size & opacity"), "${(w.scale * 100).roundToInt()}%") {
+                detailPage = DetailPage.HudWidgetSettings(w.id, MenuTab.WIDGETS); renderPanel()
+            }
+        }
+    }
+
+    private fun buildFeatureCpsDetail(col: LinearLayout) {
+        addBackHeader(col, "CPS")
+        addReadoutRow(col, tr("Текущий | макс.", "Current | max"), InGameMenuMetrics.formatCps(currentCps(), maxCps), liveCpsViews)
+        addReadoutRow(col, tr("Всего нажатий", "Total taps"), "$totalClicks", liveClicksViews)
+        addActionRow(col, tr("Сбросить CPS", "Reset CPS"), null) {
+            clickTimestamps.clear(); maxCps = 0; totalClicks = 0L; updateDynamicHudTexts()
+        }
+        addToggleRow(col, tr("Показывать в HUD", "Show on HUD"), null, findWidget(HudWidgetType.CPS)?.enabled ?: false) { toggleOrAddWidget(HudWidgetType.CPS) }
+    }
+
+    private fun buildFeatureTimerDetail(col: LinearLayout) {
+        addBackHeader(col, tr("Таймер", "Timer"))
+        addReadoutRow(col, tr("Время сессии", "Session time"), InGameMenuMetrics.formatTimer(currentTimerSeconds()), liveTimerViews)
+        addButtonsRow(col, listOf(
+            Triple(if (timerRunning) tr("Пауза", "Pause") else tr("Старт", "Start"), true) {
+                val now = SystemClock.uptimeMillis()
+                if (timerRunning) { timerElapsedBaseMs += (now - timerStartedAtMs); timerRunning = false }
+                else { timerStartedAtMs = now; timerRunning = true }
+                renderPanel()
+            },
+            Triple(tr("Сбросить", "Reset"), false) {
+                timerElapsedBaseMs = 0L; timerStartedAtMs = SystemClock.uptimeMillis(); updateDynamicHudTexts()
+            }
+        ))
+        addToggleRow(col, tr("Показывать в HUD", "Show on HUD"), null, findWidget(HudWidgetType.TIMER)?.enabled ?: false) { toggleOrAddWidget(HudWidgetType.TIMER) }
+    }
+
+    private fun buildFeatureClockDetail(col: LinearLayout) {
+        addBackHeader(col, tr("Часы", "Clock"))
+        addReadoutRow(col, tr("Системное время", "System time"), clockFmt.format(Date()), liveClockViews)
+        addToggleRow(col, tr("Показывать в HUD", "Show on HUD"), null, findWidget(HudWidgetType.CLOCK)?.enabled ?: false) { toggleOrAddWidget(HudWidgetType.CLOCK) }
+    }
+
+    private fun buildFeatureHookDetail(col: LinearLayout, type: HudWidgetType) {
+        val title = if (type == HudWidgetType.COORDS) tr("Координаты (XYZ)", "Coordinates (XYZ)") else tr("Пинг (Ping)", "Ping")
+        addBackHeader(col, title)
+        addNoteRow(col, if (type == HudWidgetType.COORDS)
+            tr("Живые координаты игрока требуют нативного C++ хука Bedrock, не встроенного в эту сборку.", "Live player coordinates require a native Bedrock C++ hook not bundled in this build.")
+        else tr("Пинг активного сервера требует нативного сетевого хука Bedrock, не встроенного в эту сборку.", "Live server ping requires a native Bedrock network hook not bundled in this build."))
+        addToggleRow(col, tr("Заглушка в HUD", "HUD placeholder"), null, findWidget(type)?.enabled ?: false) { toggleOrAddWidget(type) }
+    }
+
+    // --- 6. Voice Chat -------------------------------------------------------
 
     private fun buildVoiceTab(col: LinearLayout) {
-        addSectionHeader(col, tr("Голосовой чат", "Voice chat"))
-
+        addSectionHeader(col, "Voice Chat")
         val running = isVoiceServiceRunning()
         addRowContainer(col, onClick = null) {
             val info = LinearLayout(activity).apply {
@@ -1605,134 +1406,99 @@ class InGameMenuLayer(
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
             info.addView(rowTitleText(tr("Сервис голоса", "Voice service")))
-            info.addView(
-                rowSubtitleText(
-                    if (running) {
-                        tr("Работает в основном процессе лаунчера", "Running in main launcher process")
-                    } else {
-                        tr("Не запущен. Подключение во вкладке Voice.", "Not running. Join a room in the Voice tab.")
-                    }
-                )
-            )
+            info.addView(rowSubtitleText(if (running) tr("Активен в процессе лаунчера", "Running in launcher process") else tr("Выключен. Вход во вкладке Voice.", "Stopped. Join a room in Voice tab.")))
             addView(info)
-            addView(makeStatusTag(if (running) tr("АКТИВЕН", "ACTIVE") else tr("ВЫКЛ", "OFF"), active = running))
+            addView(makeStatusTag(if (running) tr("АКТИВЕН", "ACTIVE") else tr("ВЫКЛ", "OFF"), running))
         }
-
-        addActionRow(
-            col,
-            title = tr("Переключить микрофон", "Toggle mute"),
-            subtitle = tr("Отправит команду в VoiceForegroundService", "Sends command to VoiceForegroundService"),
-            enabled = running
-        ) {
+        addActionRow(col, tr("Переключить микрофон", "Toggle mute"), null, enabled = running) {
             sendVoiceCommand(VOICE_ACTION_TOGGLE_MUTE)
-            voiceFeedbackText = tr("Команда Mute отправлена", "Mute toggle sent")
+            voiceFeedbackText = tr("Команда отправлена", "Command sent")
             renderPanel()
         }
-
-        addActionRow(
-            col,
-            title = if (voiceOverlayRequested) tr("Скрыть мини-окно голоса", "Hide voice pill") else tr("Показать мини-окно голоса", "Show voice pill"),
-            subtitle = tr("Требует разрешение поверх окон, если включено", "Requires overlay permission when shown"),
-            enabled = running
-        ) {
+        addActionRow(col, if (voiceOverlayRequested) tr("Скрыть мини-окно", "Hide voice pill") else tr("Показать мини-окно", "Show voice pill"), null, enabled = running) {
             voiceOverlayRequested = !voiceOverlayRequested
-            sendVoiceCommand(VOICE_ACTION_TOGGLE_OVERLAY) {
-                putExtra(VOICE_EXTRA_SHOW_OVERLAY, voiceOverlayRequested)
-            }
+            sendVoiceCommand(VOICE_ACTION_TOGGLE_OVERLAY) { putExtra(VOICE_EXTRA_SHOW_OVERLAY, voiceOverlayRequested) }
             voiceFeedbackText = if (voiceOverlayRequested) tr("Запрошен показ мини-окна", "Requested voice pill") else tr("Мини-окно скрыто", "Voice pill hidden")
             renderPanel()
         }
-
-        addActionRow(
-            col,
-            title = tr("Отключиться от голоса", "Leave voice"),
-            subtitle = null,
-            titleColor = if (running) COLOR_DANGER else COLOR_TEXT_DIM,
-            enabled = running
-        ) {
+        addActionRow(col, tr("Отключиться", "Leave voice"), null, titleColor = if (running) COLOR_DANGER else COLOR_TEXT_DIM, enabled = running) {
             sendVoiceCommand(VOICE_ACTION_STOP)
             voiceOverlayRequested = false
-            voiceFeedbackText = tr("Команда отключения отправлена", "Disconnect sent")
+            voiceFeedbackText = tr("Отключение отправлено", "Disconnect sent")
             renderPanel()
         }
-
-        addActionRow(
-            col,
-            title = tr("Открыть лаунчер (Voice)", "Open launcher (Voice)"),
-            subtitle = tr("Не закрывает Minecraft", "Keeps Minecraft running")
-        ) {
-            openLauncher()
-        }
-
-        voiceFeedbackText?.let { msg ->
-            addNoteRow(col, msg)
-        }
+        addActionRow(col, tr("Открыть Voice в лаунчере", "Open Voice in launcher"), tr("Не закрывает игру", "Keeps Minecraft running")) { openLauncher() }
+        voiceFeedbackText?.let { addNoteRow(col, it) }
     }
 
-    // --- Tab 5: More ---------------------------------------------------------
+    // --- 7. Settings & About -------------------------------------------------
 
-    private fun buildMoreTab(col: LinearLayout) {
-        addSectionHeader(col, tr("Дополнительно", "More"))
+    private fun buildSettingsTab(col: LinearLayout) {
+        addSectionHeader(col, tr("Настройки", "Settings"))
 
-        val fgsEnabled = GameForegroundService.isEnabled(activity.applicationContext)
-        addToggleRow(
-            col,
-            title = tr("Защита в фоне (FGS)", "Background guard (FGS)"),
-            subtitle = tr("Снижает риск выгрузки игры при сворачивании", "Reduces Android killing game in background"),
-            checked = fgsEnabled
-        ) {
-            val next = !GameForegroundService.isEnabled(activity.applicationContext)
-            GameForegroundService.setEnabled(activity.applicationContext, next)
-            if (next) {
-                GameForegroundService.start(activity.applicationContext, versionLabel)
-            } else {
-                GameForegroundService.stop(activity.applicationContext)
-            }
+        addNavRow(col, tr("Кнопка меню", "Menu button"), "${sizeDp}dp · ${(btnOpacity * 100).roundToInt()}%") {
+            detailPage = DetailPage.MenuButtonSettings
             renderPanel()
         }
-
-        addActionRow(
-            col,
-            title = tr("Обновить HUD и клавиши", "Reload HUD & keys"),
-            subtitle = tr("Перечитать профили с диска", "Reload profiles from storage")
-        ) {
+        val fgsEnabled = GameForegroundService.isEnabled(activity.applicationContext)
+        addToggleRow(col, tr("Защита в фоне (FGS)", "Background guard (FGS)"), tr("Снижает выгрузку игры системой", "Reduces OS killing game in background"), fgsEnabled) {
+            val next = !GameForegroundService.isEnabled(activity.applicationContext)
+            GameForegroundService.setEnabled(activity.applicationContext, next)
+            if (next) GameForegroundService.start(activity.applicationContext, versionLabel) else GameForegroundService.stop(activity.applicationContext)
+            renderPanel()
+        }
+        addActionRow(col, tr("Обновить HUD и кнопки", "Reload HUD & buttons"), null) {
             activeProfile = AppearanceStore.getActive(activity.applicationContext)
             controlsConfig = GameControlsStore.load(activity.applicationContext)
             rebuildHudWidgets()
             rebuildVirtualKeys()
             renderPanel()
         }
-
-        addActionRow(
-            col,
-            title = tr("Сбросить CPS и таймер", "Reset CPS & timer"),
-            subtitle = null
-        ) {
-            clickTimestamps.clear()
-            maxCps = 0
-            totalClicks = 0L
-            timerElapsedBaseMs = 0L
-            timerStartedAtMs = SystemClock.uptimeMillis()
+        addActionRow(col, tr("Сбросить CPS и таймер", "Reset CPS & timer"), null) {
+            clickTimestamps.clear(); maxCps = 0; totalClicks = 0L
+            timerElapsedBaseMs = 0L; timerStartedAtMs = SystemClock.uptimeMillis()
             updateDynamicHudTexts()
         }
-
-        addActionRow(
-            col,
-            title = tr("Свернуть в лаунчер", "Switch to launcher"),
-            subtitle = tr("Переключиться без завершения игры", "Switch without closing Minecraft")
-        ) {
-            openLauncher()
+        addNavRow(col, tr("О программе", "About"), "v$appVersionName") {
+            detailPage = DetailPage.About
+            renderPanel()
         }
+        addActionRow(col, tr("Свернуть в лаунчер", "Switch to launcher"), tr("Не завершает игру", "Keeps Minecraft open")) { openLauncher() }
+    }
 
+    private fun buildMenuButtonDetail(col: LinearLayout) {
+        addBackHeader(col, tr("Кнопка меню", "Menu button"))
+        addButtonsRow(col, listOf(
+            Triple("TL", false) { xFraction = 0f; yFraction = 0f; applyButtonBounds(); savePrefs() },
+            Triple("TR", false) { xFraction = 1f; yFraction = 0f; applyButtonBounds(); savePrefs() },
+            Triple("BL", false) { xFraction = 0f; yFraction = 1f; applyButtonBounds(); savePrefs() },
+            Triple("BR", false) { xFraction = 1f; yFraction = 1f; applyButtonBounds(); savePrefs() }
+        ))
+        addSliderRow(col, tr("Размер", "Size"), "${sizeDp}dp", MAX_SIZE_DP - MIN_SIZE_DP, (sizeDp - MIN_SIZE_DP).coerceIn(0, MAX_SIZE_DP - MIN_SIZE_DP), { "${MIN_SIZE_DP + it}dp" }) { v, commit ->
+            sizeDp = MIN_SIZE_DP + v; applyButtonBounds(); if (commit) savePrefs()
+        }
+        addSliderRow(col, tr("Прозрачность", "Opacity"), "${(btnOpacity * 100).roundToInt()}%", 75, ((btnOpacity - MIN_OPACITY) * 100f).roundToInt().coerceIn(0, 75), { "${((MIN_OPACITY + it / 100f) * 100).roundToInt()}%" }) { v, commit ->
+            btnOpacity = (MIN_OPACITY + v / 100f).coerceIn(MIN_OPACITY, 1f); menuButton?.alpha = btnOpacity; if (commit) savePrefs()
+        }
+    }
+
+    private fun buildAboutDetail(col: LinearLayout) {
+        addBackHeader(col, tr("О программе", "About"))
         addNoteRow(
             col,
-            "Minecraft $versionLabel · ARM64 · In-Window\n" +
-                tr("Без системного TYPE_APPLICATION_OVERLAY", "No system TYPE_APPLICATION_OVERLAY")
+            buildString {
+                appendLine(tr("Название: Кукурузный Лаунчер", "Name: Кукурузный Лаунчер"))
+                appendLine(tr("Версия: $appVersionName", "Version: $appVersionName"))
+                appendLine("Minecraft: $versionLabel (ARM64)")
+                appendLine(tr("Автор лаунчера: $AUTHOR_HANDLE", "Author: $AUTHOR_HANDLE"))
+                appendLine(tr("Telegram-аккаунт: $AUTHOR_TG_NAME", "Telegram account: $AUTHOR_TG_NAME"))
+                append("Telegram: $AUTHOR_TG_USERNAME")
+            }
         )
     }
 
     // -------------------------------------------------------------------------
-    // Compact UI building blocks (flat, neutral, crisp dividers)
+    // UI helpers
     // -------------------------------------------------------------------------
 
     private fun addSectionHeader(parent: LinearLayout, text: String) {
@@ -1753,20 +1519,14 @@ class InGameMenuLayer(
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(0xFF1D1D22.toInt())
             setPadding(dp(6), 0, dp(10), 0)
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(34))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(33))
             isClickable = true
             setOnClickListener {
                 performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                if (onBack != null) onBack() else {
-                    detailPage = null
-                    renderPanel()
-                }
+                if (onBack != null) onBack() else { detailPage = null; renderPanel() }
             }
         }
-        bar.addView(
-            MenuIconView(activity, IconKind.BACK, COLOR_TEXT_SUB),
-            LinearLayout.LayoutParams(dp(14), dp(14)).apply { marginStart = dp(4); marginEnd = dp(8) }
-        )
+        bar.addView(MenuIconView(activity, IconKind.BACK, COLOR_TEXT_SUB), LinearLayout.LayoutParams(dp(14), dp(14)).apply { marginStart = dp(4); marginEnd = dp(8) })
         bar.addView(TextView(activity).apply {
             text = title
             setTextColor(COLOR_TEXT_MAIN)
@@ -1779,28 +1539,17 @@ class InGameMenuLayer(
         parent.addView(hairlineHorizontal(COLOR_DIVIDER))
     }
 
-    private fun addRowContainer(
-        parent: LinearLayout,
-        onClick: (() -> Unit)?,
-        enabled: Boolean = true,
-        content: LinearLayout.() -> Unit
-    ) {
+    private fun addRowContainer(parent: LinearLayout, onClick: (() -> Unit)?, enabled: Boolean = true, content: LinearLayout.() -> Unit) {
         val row = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            minimumHeight = dp(38)
+            setPadding(dp(12), dp(7), dp(12), dp(7))
+            minimumHeight = dp(36)
             alpha = if (enabled) 1f else 0.45f
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
             if (onClick != null && enabled) {
                 isClickable = true
-                setOnClickListener {
-                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                    onClick()
-                }
+                setOnClickListener { performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); onClick() }
             }
         }
         row.content()
@@ -1808,315 +1557,159 @@ class InGameMenuLayer(
         parent.addView(hairlineHorizontal(COLOR_DIVIDER))
     }
 
-    private fun addToggleRow(
-        parent: LinearLayout,
-        title: String,
-        subtitle: String?,
-        checked: Boolean,
-        onToggle: () -> Unit
-    ) {
+    private fun addToggleRow(parent: LinearLayout, title: String, subtitle: String?, checked: Boolean, onToggle: () -> Unit) {
         addRowContainer(parent, onClick = onToggle) {
             val info = LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginEnd = dp(10)
-                }
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(10) }
             }
             info.addView(rowTitleText(title))
             if (!subtitle.isNullOrBlank()) info.addView(rowSubtitleText(subtitle))
             addView(info)
-            addView(makeToggleSwitch(checked, onToggle), LinearLayout.LayoutParams(dp(44), dp(22)))
+            addView(makeToggleSwitch(checked, onToggle), LinearLayout.LayoutParams(dp(42), dp(22)))
         }
     }
 
-    private fun addNavRow(
-        parent: LinearLayout,
-        title: String,
-        value: String,
-        onClick: () -> Unit
-    ) {
+    private fun addNavRow(parent: LinearLayout, title: String, value: String, onClick: () -> Unit) {
         addRowContainer(parent, onClick = onClick) {
-            addView(rowTitleText(title).apply {
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginEnd = dp(8)
-                }
-            })
+            addView(rowTitleText(title).apply { layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) } })
             addView(TextView(activity).apply {
-                text = value
-                setTextColor(COLOR_TEXT_SUB)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                typeface = Typeface.MONOSPACE
-                isSingleLine = true
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { marginEnd = dp(6) }
+                text = value; setTextColor(COLOR_TEXT_SUB); setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                typeface = Typeface.MONOSPACE; isSingleLine = true
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }
             })
             addView(MenuIconView(activity, IconKind.CHEVRON, COLOR_TEXT_DIM), LinearLayout.LayoutParams(dp(12), dp(12)))
         }
     }
 
-    private fun addActionRow(
-        parent: LinearLayout,
-        title: String,
-        subtitle: String?,
-        trailingIcon: IconKind? = null,
-        titleColor: Int = COLOR_TEXT_MAIN,
-        enabled: Boolean = true,
-        onClick: () -> Unit
-    ) {
+    private fun addActionRow(parent: LinearLayout, title: String, subtitle: String?, trailingIcon: IconKind? = null, titleColor: Int = COLOR_TEXT_MAIN, enabled: Boolean = true, onClick: () -> Unit) {
         addRowContainer(parent, onClick = onClick, enabled = enabled) {
             val info = LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginEnd = dp(8)
-                }
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
             }
             info.addView(rowTitleText(title, color = titleColor))
             if (!subtitle.isNullOrBlank()) info.addView(rowSubtitleText(subtitle))
             addView(info)
-            if (trailingIcon != null) {
-                addView(MenuIconView(activity, trailingIcon, COLOR_TEXT_SUB), LinearLayout.LayoutParams(dp(14), dp(14)))
-            }
+            if (trailingIcon != null) addView(MenuIconView(activity, trailingIcon, COLOR_TEXT_SUB), LinearLayout.LayoutParams(dp(14), dp(14)))
         }
     }
 
-    private fun addFeatureMetricRow(
-        parent: LinearLayout,
-        title: String,
-        metricText: String,
-        metricSink: MutableList<TextView>?,
-        widgetEnabled: Boolean,
-        onToggle: () -> Unit,
-        onOpenDetail: () -> Unit
-    ) {
+    private fun addFeatureMetricRow(parent: LinearLayout, title: String, metricText: String, metricSink: MutableList<TextView>?, widgetEnabled: Boolean, onToggle: () -> Unit, onOpenDetail: () -> Unit) {
         addRowContainer(parent, onClick = onOpenDetail) {
-            addView(rowTitleText(title).apply {
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginEnd = dp(8)
-                }
-            })
-            val metricView = TextView(activity).apply {
-                text = metricText
-                setTextColor(COLOR_TEXT_SUB)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                typeface = Typeface.MONOSPACE
-                isSingleLine = true
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { marginEnd = dp(8) }
+            addView(rowTitleText(title).apply { layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) } })
+            val mv = TextView(activity).apply {
+                text = metricText; setTextColor(COLOR_TEXT_SUB); setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                typeface = Typeface.MONOSPACE; isSingleLine = true
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) }
             }
-            metricSink?.add(metricView)
-            addView(metricView)
-            addView(makeToggleSwitch(widgetEnabled, onToggle), LinearLayout.LayoutParams(dp(42), dp(22)).apply {
-                marginEnd = dp(6)
-            })
+            metricSink?.add(mv); addView(mv)
+            addView(makeToggleSwitch(widgetEnabled, onToggle), LinearLayout.LayoutParams(dp(42), dp(22)).apply { marginEnd = dp(6) })
             addView(MenuIconView(activity, IconKind.CHEVRON, COLOR_TEXT_DIM), LinearLayout.LayoutParams(dp(12), dp(12)))
         }
     }
 
-    private fun addReadoutRow(
-        parent: LinearLayout,
-        title: String,
-        initialValue: String,
-        sink: MutableList<TextView>
-    ) {
+    private fun addReadoutRow(parent: LinearLayout, title: String, initialValue: String, sink: MutableList<TextView>) {
         addRowContainer(parent, onClick = null) {
-            addView(rowTitleText(title, color = COLOR_TEXT_SUB).apply {
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            })
-            val valueView = TextView(activity).apply {
-                text = initialValue
-                setTextColor(COLOR_TEXT_MAIN)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                typeface = Typeface.MONOSPACE
-                isSingleLine = true
+            addView(rowTitleText(title, color = COLOR_TEXT_SUB).apply { layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) })
+            val vv = TextView(activity).apply {
+                text = initialValue; setTextColor(COLOR_TEXT_MAIN); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                typeface = Typeface.MONOSPACE; isSingleLine = true
             }
-            sink.add(valueView)
-            addView(valueView)
+            sink.add(vv); addView(vv)
         }
     }
 
-    private fun addSliderRow(
-        parent: LinearLayout,
-        title: String,
-        valueText: String,
-        max: Int,
-        progress: Int,
-        formatValue: (Int) -> String,
-        onChanged: (value: Int, commit: Boolean) -> Unit
-    ) {
-        val box = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(7), dp(12), dp(6))
-        }
-        val top = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        top.addView(rowTitleText(title).apply {
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        val valView = TextView(activity).apply {
-            text = valueText
-            setTextColor(COLOR_TEXT_SUB)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-            typeface = Typeface.MONOSPACE
-            isSingleLine = true
-        }
-        top.addView(valView)
-        box.addView(top)
-
-        val seek = SeekBar(activity).apply {
-            this.max = max
-            this.progress = progress.coerceIn(0, max)
+    private fun addSliderRow(parent: LinearLayout, title: String, valueText: String, max: Int, progress: Int, formatValue: (Int) -> String, onChanged: (Int, Boolean) -> Unit) {
+        val box = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(6), dp(12), dp(5)) }
+        val top = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        top.addView(rowTitleText(title).apply { layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) })
+        val valView = TextView(activity).apply { text = valueText; setTextColor(COLOR_TEXT_SUB); setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f); typeface = Typeface.MONOSPACE; isSingleLine = true }
+        top.addView(valView); box.addView(top)
+        box.addView(SeekBar(activity).apply {
+            this.max = max; this.progress = progress.coerceIn(0, max)
             progressTintList = ColorStateList.valueOf(COLOR_MC_GREEN_LIGHT)
             thumbTintList = ColorStateList.valueOf(COLOR_TEXT_MAIN)
             progressBackgroundTintList = ColorStateList.valueOf(COLOR_BORDER_STRONG)
-            setPadding(dp(2), dp(4), dp(2), dp(2))
+            setPadding(dp(2), dp(3), dp(2), dp(2))
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, value: Int, fromUser: Boolean) {
                     if (!fromUser) return
                     valView.text = formatValue(value)
                     onChanged(value, false)
                 }
-
                 override fun onStartTrackingTouch(sb: SeekBar?) = Unit
-                override fun onStopTrackingTouch(sb: SeekBar?) {
-                    onChanged(sb?.progress ?: progress, true)
-                }
+                override fun onStopTrackingTouch(sb: SeekBar?) { onChanged(sb?.progress ?: progress, true) }
             })
-        }
-        box.addView(seek, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(26)))
-        parent.addView(box)
-        parent.addView(hairlineHorizontal(COLOR_DIVIDER))
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(25)))
+        parent.addView(box); parent.addView(hairlineHorizontal(COLOR_DIVIDER))
     }
 
     private fun addButtonsRow(parent: LinearLayout, buttons: List<Triple<String, Boolean, () -> Unit>>) {
-        val row = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(12), dp(6), dp(12), dp(6))
-        }
+        val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(12), dp(6), dp(12), dp(6)) }
         buttons.forEachIndexed { idx, (label, primary, onClick) ->
-            row.addView(
-                makeFlatButton(label, primary = primary, onClick = onClick).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, dp(30), 1f).apply {
-                        if (idx < buttons.lastIndex) marginEnd = dp(6)
-                    }
-                }
-            )
+            row.addView(makeFlatButton(label, primary, onClick).apply {
+                layoutParams = LinearLayout.LayoutParams(0, dp(29), 1f).apply { if (idx < buttons.lastIndex) marginEnd = dp(5) }
+            })
         }
-        parent.addView(row)
-        parent.addView(hairlineHorizontal(COLOR_DIVIDER))
+        parent.addView(row); parent.addView(hairlineHorizontal(COLOR_DIVIDER))
     }
 
     private fun addNoteRow(parent: LinearLayout, text: String) {
         parent.addView(TextView(activity).apply {
-            this.text = text
-            setTextColor(COLOR_TEXT_DIM)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-            setLineSpacing(dp(2).toFloat(), 1f)
-            setPadding(dp(12), dp(8), dp(12), dp(8))
+            this.text = text; setTextColor(COLOR_TEXT_DIM); setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            setLineSpacing(dp(2).toFloat(), 1f); setPadding(dp(12), dp(8), dp(12), dp(8))
         })
     }
 
-    private fun rowTitleText(text: String, color: Int = COLOR_TEXT_MAIN, bold: Boolean = false): TextView =
-        TextView(activity).apply {
-            this.text = text
-            setTextColor(color)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            isSingleLine = true
-            ellipsize = TextUtils.TruncateAt.END
-        }
+    private fun rowTitleText(text: String, color: Int = COLOR_TEXT_MAIN, bold: Boolean = false): TextView = TextView(activity).apply {
+        this.text = text; setTextColor(color); setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+        typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT; isSingleLine = true; ellipsize = TextUtils.TruncateAt.END
+    }
 
     private fun rowSubtitleText(text: String): TextView = TextView(activity).apply {
-        this.text = text
-        setTextColor(COLOR_TEXT_DIM)
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
-        maxLines = 2
-        ellipsize = TextUtils.TruncateAt.END
+        this.text = text; setTextColor(COLOR_TEXT_DIM); setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f); maxLines = 2; ellipsize = TextUtils.TruncateAt.END
     }
 
     private fun makeToggleSwitch(checked: Boolean, onToggle: () -> Unit): TextView = TextView(activity).apply {
-        text = if (checked) "ON" else "OFF"
-        gravity = Gravity.CENTER
-        setTextColor(if (checked) COLOR_TEXT_MAIN else COLOR_TEXT_SUB)
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
-        typeface = Typeface.DEFAULT_BOLD
-        isSingleLine = true
-        background = rectDrawable(
-            fillColor = if (checked) COLOR_MC_GREEN else COLOR_SURFACE_BTN,
-            strokeColor = if (checked) COLOR_MC_GREEN_LIGHT else COLOR_BORDER_STRONG,
-            strokeWidthDp = 1f,
-            radiusDp = 2f
-        )
-        setOnClickListener {
-            performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-            onToggle()
-        }
+        text = if (checked) "ON" else "OFF"; gravity = Gravity.CENTER
+        setTextColor(if (checked) COLOR_TEXT_MAIN else COLOR_TEXT_SUB); setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+        typeface = Typeface.DEFAULT_BOLD; isSingleLine = true
+        background = rectDrawable(if (checked) COLOR_MC_GREEN else COLOR_SURFACE_BTN, if (checked) COLOR_MC_GREEN_LIGHT else COLOR_BORDER_STRONG, 1f, 2f)
+        setOnClickListener { performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); onToggle() }
     }
 
     private fun makeStatusTag(label: String, active: Boolean): TextView = TextView(activity).apply {
-        text = label
-        gravity = Gravity.CENTER
-        setTextColor(if (active) COLOR_TEXT_MAIN else COLOR_TEXT_SUB)
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
-        typeface = Typeface.DEFAULT_BOLD
-        isSingleLine = true
+        text = label; gravity = Gravity.CENTER; setTextColor(if (active) COLOR_TEXT_MAIN else COLOR_TEXT_SUB)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f); typeface = Typeface.DEFAULT_BOLD; isSingleLine = true
         setPadding(dp(7), dp(3), dp(7), dp(3))
-        background = rectDrawable(
-            fillColor = if (active) COLOR_MC_GREEN else COLOR_SURFACE_BTN,
-            strokeColor = if (active) COLOR_MC_GREEN_LIGHT else COLOR_BORDER,
-            strokeWidthDp = 1f,
-            radiusDp = 2f
-        )
+        background = rectDrawable(if (active) COLOR_MC_GREEN else COLOR_SURFACE_BTN, if (active) COLOR_MC_GREEN_LIGHT else COLOR_BORDER, 1f, 2f)
     }
 
-    private fun makeFlatButton(label: String, primary: Boolean = false, onClick: () -> Unit): TextView =
-        TextView(activity).apply {
-            text = label
-            gravity = Gravity.CENTER
-            setTextColor(COLOR_TEXT_MAIN)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-            typeface = Typeface.DEFAULT_BOLD
-            isSingleLine = true
-            ellipsize = TextUtils.TruncateAt.END
-            background = rectDrawable(
-                fillColor = if (primary) COLOR_MC_GREEN else COLOR_SURFACE_BTN,
-                strokeColor = if (primary) COLOR_MC_GREEN_LIGHT else COLOR_BORDER_STRONG,
-                strokeWidthDp = 1f,
-                radiusDp = 2f
-            )
-            setOnClickListener {
-                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                onClick()
-            }
-        }
+    private fun makeFlatButton(label: String, primary: Boolean = false, onClick: () -> Unit): TextView = TextView(activity).apply {
+        text = label; gravity = Gravity.CENTER; setTextColor(COLOR_TEXT_MAIN)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f); typeface = Typeface.DEFAULT_BOLD
+        isSingleLine = true; ellipsize = TextUtils.TruncateAt.END
+        background = rectDrawable(if (primary) COLOR_MC_GREEN else COLOR_SURFACE_BTN, if (primary) COLOR_MC_GREEN_LIGHT else COLOR_BORDER_STRONG, 1f, 2f)
+        setOnClickListener { performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); onClick() }
+    }
 
     private fun hairlineHorizontal(color: Int): View = View(activity).apply {
-        setBackgroundColor(color)
-        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1)
+        setBackgroundColor(color); layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1)
     }
 
     private fun hairlineVertical(color: Int): View = View(activity).apply {
-        setBackgroundColor(color)
-        layoutParams = LinearLayout.LayoutParams(1, LinearLayout.LayoutParams.MATCH_PARENT)
+        setBackgroundColor(color); layoutParams = LinearLayout.LayoutParams(1, LinearLayout.LayoutParams.MATCH_PARENT)
     }
 
-    private fun rectDrawable(
-        fillColor: Int,
-        strokeColor: Int = Color.TRANSPARENT,
-        strokeWidthDp: Float = 0f,
-        radiusDp: Float = 2f
-    ): GradientDrawable = GradientDrawable().apply {
-        setColor(fillColor)
-        cornerRadius = radiusDp * density
-        if (strokeWidthDp > 0f && strokeColor != Color.TRANSPARENT) {
-            setStroke((strokeWidthDp * density).roundToInt().coerceAtLeast(1), strokeColor)
+    private fun rectDrawable(fillColor: Int, strokeColor: Int = Color.TRANSPARENT, strokeWidthDp: Float = 0f, radiusDp: Float = 2f): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(fillColor)
+            cornerRadius = radiusDp * density
+            if (strokeWidthDp > 0f && strokeColor != Color.TRANSPARENT) {
+                setStroke((strokeWidthDp * density).roundToInt().coerceAtLeast(1), strokeColor)
+            }
         }
-    }
 
     // -------------------------------------------------------------------------
     // State mutators
@@ -2127,30 +1720,29 @@ class InGameMenuLayer(
 
     private fun toggleOrAddWidget(type: HudWidgetType) {
         val existing = findWidget(type)
-        val updatedWidgets = if (existing != null) {
+        val updated = if (existing != null) {
             activeProfile.hudWidgets.map { if (it.id == existing.id) it.copy(enabled = !it.enabled) else it }
         } else {
             activeProfile.hudWidgets + AppearanceStore.createDefaultWidget(type).copy(enabled = true)
         }
-        activeProfile = activeProfile.copy(hudWidgets = updatedWidgets)
+        activeProfile = activeProfile.copy(hudWidgets = updated)
         AppearanceStore.saveProfile(activity.applicationContext, activeProfile)
         rebuildHudWidgets()
         renderPanel()
     }
 
-    private fun updateWidget(
-        widgetId: String,
-        persist: Boolean = true,
-        transform: (HudWidgetConfig) -> HudWidgetConfig
-    ) {
-        activeProfile = activeProfile.copy(
-            hudWidgets = activeProfile.hudWidgets.map { if (it.id == widgetId) transform(it) else it }
-        )
+    private fun updateWidget(widgetId: String, persist: Boolean = true, transform: (HudWidgetConfig) -> HudWidgetConfig) {
+        activeProfile = activeProfile.copy(hudWidgets = activeProfile.hudWidgets.map { if (it.id == widgetId) transform(it) else it })
         if (persist) {
             AppearanceStore.saveProfile(activity.applicationContext, activeProfile)
             rebuildHudWidgets()
         } else {
             val updated = activeProfile.hudWidgets.firstOrNull { it.id == widgetId } ?: return
+            // Live volume update for active MediaPlayer without tearing down SurfaceTexture
+            activePlayers.filter { it.widgetId == widgetId }.forEach { entry ->
+                val vol = if (updated.mediaMuted) 0f else updated.mediaVolume.coerceIn(0f, 1f)
+                runCatching { entry.player.setVolume(vol, vol) }
+            }
             val layer = hudLayer ?: return
             for (i in 0 until layer.childCount) {
                 val child = layer.getChildAt(i)
@@ -2159,16 +1751,12 @@ class InGameMenuLayer(
                     child.tag = updated
                     child.alpha = updated.opacity.coerceIn(0.1f, 1f)
                     val lp = child.layoutParams
-                    val targetW = dp((updated.widthDp * updated.scale).roundToInt()).coerceAtLeast(dp(24))
-                    val targetH = dp((updated.heightDp * updated.scale).roundToInt()).coerceAtLeast(dp(18))
-                    if (lp.width != targetW || lp.height != targetH) {
-                        lp.width = targetW
-                        lp.height = targetH
-                        child.layoutParams = lp
+                    val tw = dp((updated.widthDp * updated.scale).roundToInt()).coerceAtLeast(dp(24))
+                    val th = dp((updated.heightDp * updated.scale).roundToInt()).coerceAtLeast(dp(18))
+                    if (lp.width != tw || lp.height != th) {
+                        lp.width = tw; lp.height = th; child.layoutParams = lp
                     }
-                    (child.background as? GradientDrawable)?.setColor(
-                        parseColorWithAlpha(updated.bgColorHex, 0xFF141418.toInt(), updated.bgAlpha)
-                    )
+                    (child.background as? GradientDrawable)?.setColor(parseColorWithAlpha(updated.bgColorHex, 0xFF141418.toInt(), updated.bgAlpha))
                     layoutHudWidgets()
                     break
                 }
@@ -2176,16 +1764,12 @@ class InGameMenuLayer(
         }
     }
 
-    private fun updateKey(
-        keyId: String,
-        persist: Boolean = true,
-        transform: (VirtualKeyButton) -> VirtualKeyButton
-    ) {
-        val updated = controlsConfig.copy(
-            buttons = controlsConfig.buttons.map { if (it.id == keyId) transform(it) else it }
-        )
+    private fun updateKey(keyId: String, persist: Boolean = true, transform: (VirtualKeyButton) -> VirtualKeyButton) {
+        val updated = controlsConfig.copy(buttons = controlsConfig.buttons.map { if (it.id == keyId) transform(it) else it })
         controlsConfig = if (persist) {
-            GameControlsStore.save(activity.applicationContext, updated)
+            val saved = GameControlsStore.save(activity.applicationContext, updated)
+            AppearanceStore.syncControlsToActiveProfile(activity.applicationContext, saved)
+            saved
         } else {
             GameControlsStore.sanitize(updated)
         }
@@ -2194,9 +1778,7 @@ class InGameMenuLayer(
 
     private fun currentCps(): Int {
         val now = SystemClock.uptimeMillis()
-        while (clickTimestamps.isNotEmpty() && now - clickTimestamps.first() > 1000L) {
-            clickTimestamps.removeFirst()
-        }
+        while (clickTimestamps.isNotEmpty() && now - clickTimestamps.first() > 1000L) clickTimestamps.removeFirst()
         return clickTimestamps.size
     }
 
@@ -2258,13 +1840,11 @@ class InGameMenuLayer(
                 closePanel()
                 activity.startActivity(intent)
             }
-        }.onFailure { err ->
-            Log.w(TAG, "Failed to switch to launcher", err)
         }
     }
 
     // -------------------------------------------------------------------------
-    // Virtual keycaps layer (real KeyEvent dispatch)
+    // Virtual keycaps layer (TAP, HOLD, TOGGLE, REPEAT + multi-key combos)
     // -------------------------------------------------------------------------
 
     private fun rebuildVirtualKeys() {
@@ -2282,18 +1862,32 @@ class InGameMenuLayer(
     }
 
     private fun buildVirtualKeyView(btn: VirtualKeyButton): TextView {
-        val isLatched = btn.toggleMode && toggledKeys.contains(btn.keyCode)
+        val bh = btn.resolvedBehavior()
+        val isLatched = bh == KeyBehavior.TOGGLE && toggledKeys.contains(btn.id)
+        val wPx = dp((btn.widthDp * btn.scale).roundToInt()).coerceAtLeast(dp(26))
+        val hPx = dp((btn.heightDp * btn.scale).roundToInt()).coerceAtLeast(dp(24))
         val tv = TextView(activity).apply {
             tag = btn
-            text = btn.label
-            gravity = Gravity.CENTER
-            setTextColor(COLOR_TEXT_MAIN)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            text = when {
+                !btn.showText && btn.iconName.isNotBlank() -> shortIconGlyph(btn.iconName)
+                btn.iconName.isNotBlank() && btn.showText -> "${shortIconGlyph(btn.iconName)} ${btn.label}".trim()
+                else -> btn.label
+            }
+            gravity = when (btn.textAlign) {
+                "TOP" -> Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                "BOTTOM" -> Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                "LEFT" -> Gravity.START or Gravity.CENTER_VERTICAL
+                "RIGHT" -> Gravity.END or Gravity.CENTER_VERTICAL
+                else -> Gravity.CENTER
+            }
+            setPadding(dp(3), dp(2), dp(3), dp(2))
+            setTextColor(parseColorSafe(btn.textColorHex, COLOR_TEXT_MAIN))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, btn.textSizeSp.coerceIn(7f, 24f))
             typeface = Typeface.DEFAULT_BOLD
             isSingleLine = true
-            alpha = btn.opacity.coerceIn(0.15f, 1f)
-            background = keycapDrawable(isLatched)
-            layoutParams = FrameLayout.LayoutParams(dp(btn.widthDp), dp(btn.heightDp))
+            alpha = btn.opacity.coerceIn(0.12f, 1f)
+            background = keycapDrawable(btn, isLatched)
+            layoutParams = FrameLayout.LayoutParams(wPx, hPx)
         }
 
         var dragStartX = 0f
@@ -2304,14 +1898,12 @@ class InGameMenuLayer(
         tv.setOnTouchListener { v, event ->
             val currentCfg = v.tag as? VirtualKeyButton ?: return@setOnTouchListener false
             if (keysEditMode) {
+                if (currentCfg.locked) return@setOnTouchListener true
                 val parent = keysLayer ?: return@setOnTouchListener false
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
-                        dragStartX = event.rawX
-                        dragStartY = event.rawY
-                        viewStartX = v.x
-                        viewStartY = v.y
-                        true
+                        dragStartX = event.rawX; dragStartY = event.rawY
+                        viewStartX = v.x; viewStartY = v.y; true
                     }
                     MotionEvent.ACTION_MOVE -> {
                         val maxX = (parent.width - v.width).coerceAtLeast(1)
@@ -2323,48 +1915,90 @@ class InGameMenuLayer(
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                         val maxX = (parent.width - v.width).coerceAtLeast(1)
                         val maxY = (parent.height - v.height).coerceAtLeast(1)
-                        val newXf = InGameMenuMetrics.clampFraction(v.x / maxX.toFloat(), 0.02f, 0.96f)
-                        val newYf = InGameMenuMetrics.clampFraction(v.y / maxY.toFloat(), 0.04f, 0.94f)
-                        val updatedBtn = currentCfg.copy(xFraction = newXf, yFraction = newYf)
-                        v.tag = updatedBtn
-                        controlsConfig = controlsConfig.copy(
-                            buttons = controlsConfig.buttons.map { if (it.id == updatedBtn.id) updatedBtn else it }
+                        val updatedBtn = currentCfg.copy(
+                            xFraction = InGameMenuMetrics.clampFraction(v.x / maxX.toFloat()),
+                            yFraction = InGameMenuMetrics.clampFraction(v.y / maxY.toFloat())
                         )
+                        v.tag = updatedBtn
+                        controlsConfig = controlsConfig.copy(buttons = controlsConfig.buttons.map { if (it.id == updatedBtn.id) updatedBtn else it })
                         GameControlsStore.save(activity.applicationContext, controlsConfig)
+                        AppearanceStore.syncControlsToActiveProfile(activity.applicationContext, controlsConfig)
                         true
                     }
                     else -> false
                 }
             } else {
+                val codes = (listOf(currentCfg.keyCode) + currentCfg.comboKeyCodes).distinct()
+                val behavior = currentCfg.resolvedBehavior()
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                         if (currentCfg.isHideHudAction) {
-                            val hudVis = hudLayer?.visibility == View.VISIBLE
-                            hudLayer?.visibility = if (hudVis) View.GONE else View.VISIBLE
-                            dispatchVirtualKey(currentCfg.keyCode, KeyEvent.ACTION_DOWN)
-                            dispatchVirtualKey(currentCfg.keyCode, KeyEvent.ACTION_UP)
-                        } else if (currentCfg.toggleMode) {
-                            val nowOn = if (toggledKeys.contains(currentCfg.keyCode)) {
-                                toggledKeys.remove(currentCfg.keyCode)
-                                dispatchVirtualKey(currentCfg.keyCode, KeyEvent.ACTION_UP)
-                                false
-                            } else {
-                                toggledKeys.add(currentCfg.keyCode)
-                                dispatchVirtualKey(currentCfg.keyCode, KeyEvent.ACTION_DOWN)
-                                true
+                            val nowVisible = hudLayer?.visibility != View.VISIBLE
+                            hudLayer?.visibility = if (nowVisible) View.VISIBLE else View.GONE
+                            if (!nowVisible) activePlayers.forEach { runCatching { if (it.player.isPlaying) it.player.pause() } }
+                            else resumeVisibleVideos()
+                            codes.forEach { dispatchVirtualKey(it, KeyEvent.ACTION_DOWN) }
+                            codes.asReversed().forEach { dispatchVirtualKey(it, KeyEvent.ACTION_UP) }
+                        } else when (behavior) {
+                            KeyBehavior.TAP -> {
+                                v.background = keycapDrawable(currentCfg, true)
+                                codes.forEach { dispatchVirtualKey(it, KeyEvent.ACTION_DOWN) }
+                                codes.asReversed().forEach { dispatchVirtualKey(it, KeyEvent.ACTION_UP) }
                             }
-                            v.background = keycapDrawable(nowOn)
-                        } else {
-                            v.background = keycapDrawable(true)
-                            dispatchVirtualKey(currentCfg.keyCode, KeyEvent.ACTION_DOWN)
+                            KeyBehavior.HOLD -> {
+                                v.background = keycapDrawable(currentCfg, true)
+                                heldKeyCodes[currentCfg.id] = codes
+                                codes.forEach { dispatchVirtualKey(it, KeyEvent.ACTION_DOWN) }
+                            }
+                            KeyBehavior.TOGGLE -> {
+                                val nowOn = if (toggledKeys.contains(currentCfg.id)) {
+                                    toggledKeys.remove(currentCfg.id)
+                                    heldKeyCodes.remove(currentCfg.id)?.asReversed()?.forEach { dispatchVirtualKey(it, KeyEvent.ACTION_UP) }
+                                    false
+                                } else {
+                                    toggledKeys.add(currentCfg.id)
+                                    heldKeyCodes[currentCfg.id] = codes
+                                    codes.forEach { dispatchVirtualKey(it, KeyEvent.ACTION_DOWN) }
+                                    true
+                                }
+                                v.background = keycapDrawable(currentCfg, nowOn)
+                            }
+                            KeyBehavior.REPEAT -> {
+                                v.background = keycapDrawable(currentCfg, true)
+                                stopRepeat(currentCfg.id)
+                                val interval = currentCfg.repeatIntervalMs.coerceIn(30, 1000).toLong()
+                                val r = object : Runnable {
+                                    override fun run() {
+                                        if (!isAttached || isPanelOpen) {
+                                            stopRepeat(currentCfg.id)
+                                            return
+                                        }
+                                        codes.forEach { dispatchVirtualKey(it, KeyEvent.ACTION_DOWN) }
+                                        codes.asReversed().forEach { dispatchVirtualKey(it, KeyEvent.ACTION_UP) }
+                                        handler.postDelayed(this, interval)
+                                    }
+                                }
+                                repeatRunnables[currentCfg.id] = r
+                                handler.post(r)
+                            }
                         }
                         true
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        if (!currentCfg.isHideHudAction && !currentCfg.toggleMode) {
-                            v.background = keycapDrawable(false)
-                            dispatchVirtualKey(currentCfg.keyCode, KeyEvent.ACTION_UP)
+                        if (!currentCfg.isHideHudAction) {
+                            when (behavior) {
+                                KeyBehavior.TAP -> v.background = keycapDrawable(currentCfg, false)
+                                KeyBehavior.HOLD -> {
+                                    v.background = keycapDrawable(currentCfg, false)
+                                    heldKeyCodes.remove(currentCfg.id)?.asReversed()?.forEach { dispatchVirtualKey(it, KeyEvent.ACTION_UP) }
+                                }
+                                KeyBehavior.REPEAT -> {
+                                    v.background = keycapDrawable(currentCfg, false)
+                                    stopRepeat(currentCfg.id)
+                                }
+                                KeyBehavior.TOGGLE -> Unit
+                            }
                         }
                         true
                     }
@@ -2375,15 +2009,36 @@ class InGameMenuLayer(
         return tv
     }
 
-    private fun keycapDrawable(active: Boolean): GradientDrawable = rectDrawable(
-        fillColor = if (active) 0xD93C8527.toInt() else COLOR_KEY_BG,
+    private fun stopRepeat(buttonId: String) {
+        repeatRunnables.remove(buttonId)?.let { handler.removeCallbacks(it) }
+    }
+
+    private fun shortIconGlyph(name: String): String = when (name) {
+        "arrow_up", "jump" -> "▲"
+        "arrow_down", "sneak" -> "▼"
+        "arrow_left" -> "◀"
+        "arrow_right", "sprint" -> "▶"
+        "drop" -> "↓"
+        "eye" -> "◉"
+        "hud" -> "▣"
+        "chat" -> "≡"
+        "bag" -> "▦"
+        "sword" -> "✕"
+        "pause" -> "❚❚"
+        "star" -> "★"
+        else -> ""
+    }
+
+    private fun keycapDrawable(btn: VirtualKeyButton, active: Boolean): GradientDrawable = rectDrawable(
+        fillColor = if (active) 0xD93C8527.toInt() else parseColorWithAlpha(btn.bgColorHex, 0xFF18181C.toInt(), 0.78f),
         strokeColor = when {
+            keysEditMode && btn.locked -> COLOR_DANGER
             keysEditMode -> COLOR_AMBER
             active -> COLOR_MC_GREEN_LIGHT
-            else -> 0x77A0A0AC
+            else -> parseColorSafe(btn.borderColorHex, 0x88A0A0AC.toInt())
         },
-        strokeWidthDp = 1f,
-        radiusDp = 2f
+        strokeWidthDp = btn.borderWidthDp.coerceIn(0f, 4f).let { if (keysEditMode) maxOf(it, 1f) else it },
+        radiusDp = btn.cornerRadiusDp.toFloat().coerceIn(0f, 30f)
     )
 
     private fun layoutVirtualKeys() {
@@ -2394,8 +2049,8 @@ class InGameMenuLayer(
         for (i in 0 until layer.childCount) {
             val child = layer.getChildAt(i)
             val cfg = child.tag as? VirtualKeyButton ?: continue
-            val cw = child.layoutParams?.width ?: dp(cfg.widthDp)
-            val ch = child.layoutParams?.height ?: dp(cfg.heightDp)
+            val cw = child.layoutParams?.width ?: dp((cfg.widthDp * cfg.scale).roundToInt())
+            val ch = child.layoutParams?.height ?: dp((cfg.heightDp * cfg.scale).roundToInt())
             val maxX = (w - cw).coerceAtLeast(1)
             val maxY = (h - ch).coerceAtLeast(1)
             child.x = (cfg.xFraction * maxX).coerceIn(0f, maxX.toFloat())
@@ -2406,15 +2061,14 @@ class InGameMenuLayer(
     private fun dispatchVirtualKey(keyCode: Int, action: Int) {
         val now = SystemClock.uptimeMillis()
         runCatching {
-            val event = KeyEvent(now, now, action, keyCode, 0)
-            activity.dispatchKeyEvent(event)
+            activity.dispatchKeyEvent(KeyEvent(now, now, action, keyCode, 0))
         }.onFailure { err ->
             Log.w(TAG, "dispatchVirtualKey failed for key=$keyCode", err)
         }
     }
 
     // -------------------------------------------------------------------------
-    // Live HUD renderer + direct drag-to-move edit mode
+    // Live HUD renderer (Images, Videos, Widgets + drag-to-move edit mode)
     // -------------------------------------------------------------------------
 
     private fun rebuildHudWidgets() {
@@ -2442,30 +2096,24 @@ class InGameMenuLayer(
     private fun buildHudWidgetView(w: HudWidgetConfig): View {
         val radiusPx = dp(w.cornerRadiusDp).toFloat()
         val bgColor = parseColorWithAlpha(w.bgColorHex, 0xFF141418.toInt(), w.bgAlpha)
-        val borderColor = if (hudEditMode) COLOR_AMBER else parseColorSafe(w.borderColorHex, COLOR_BORDER_STRONG)
+        val borderColor = when {
+            hudEditMode && w.locked -> COLOR_DANGER
+            hudEditMode -> COLOR_AMBER
+            else -> parseColorSafe(w.borderColorHex, COLOR_BORDER_STRONG)
+        }
         val textColor = parseColorSafe(w.textColorHex, COLOR_TEXT_MAIN)
         val strokePx = if (hudEditMode) dp(1).coerceAtLeast(1) else (w.borderWidthDp * density).roundToInt()
 
         val view: View = when (w.type) {
-            HudWidgetType.SHAPE -> ShapeWidgetView(
-                activity,
-                w.shapeType,
-                bgColor,
-                borderColor,
-                if (hudEditMode) 1.5f else w.borderWidthDp,
-                w.cornerRadiusDp
-            )
+            HudWidgetType.SHAPE -> ShapeWidgetView(activity, w.shapeType, bgColor, borderColor, if (hudEditMode) 1.5f else w.borderWidthDp, w.cornerRadiusDp)
             HudWidgetType.IMAGE_WIDGET -> {
                 val container = FrameLayout(activity).apply {
                     background = GradientDrawable().apply {
-                        setColor(bgColor)
-                        cornerRadius = radiusPx
+                        setColor(bgColor); cornerRadius = radiusPx
                         if (strokePx > 0) setStroke(strokePx, borderColor)
                     }
                     outlineProvider = object : ViewOutlineProvider() {
-                        override fun getOutline(v: View, outline: Outline) {
-                            outline.setRoundRect(0, 0, v.width, v.height, radiusPx)
-                        }
+                        override fun getOutline(v: View, outline: Outline) { outline.setRoundRect(0, 0, v.width, v.height, radiusPx) }
                     }
                     clipToOutline = true
                 }
@@ -2477,8 +2125,7 @@ class InGameMenuLayer(
                         val target = dp((w.widthDp * w.scale).roundToInt()).coerceAtLeast(128)
                         var sample = 1
                         while (opts.outWidth / sample > target * 2 || opts.outHeight / sample > target * 2) sample *= 2
-                        val realOpts = BitmapFactory.Options().apply { inSampleSize = sample }
-                        BitmapFactory.decodeFile(file.absolutePath, realOpts)
+                        BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
                     }.getOrNull()
                     if (bmp != null) {
                         val iv = ImageView(activity).apply {
@@ -2489,16 +2136,9 @@ class InGameMenuLayer(
                                 BackgroundScaleMode.STRETCH -> ImageView.ScaleType.FIT_XY
                             }
                             val z = w.mediaZoom.coerceIn(1f, 3f)
-                            scaleX = z
-                            scaleY = z
+                            scaleX = z; scaleY = z
                         }
-                        container.addView(
-                            iv,
-                            FrameLayout.LayoutParams(
-                                FrameLayout.LayoutParams.MATCH_PARENT,
-                                FrameLayout.LayoutParams.MATCH_PARENT
-                            )
-                        )
+                        container.addView(iv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
                     }
                 }
                 container
@@ -2506,24 +2146,21 @@ class InGameMenuLayer(
             HudWidgetType.VIDEO_WIDGET -> {
                 val container = FrameLayout(activity).apply {
                     background = GradientDrawable().apply {
-                        setColor(bgColor)
-                        cornerRadius = radiusPx
+                        setColor(bgColor); cornerRadius = radiusPx
                         if (strokePx > 0) setStroke(strokePx, borderColor)
                     }
                     outlineProvider = object : ViewOutlineProvider() {
-                        override fun getOutline(v: View, outline: Outline) {
-                            outline.setRoundRect(0, 0, v.width, v.height, radiusPx)
-                        }
+                        override fun getOutline(v: View, outline: Outline) { outline.setRoundRect(0, 0, v.width, v.height, radiusPx) }
                     }
                     clipToOutline = true
                 }
                 val file = w.mediaPath?.let { File(it) }?.takeIf { it.exists() }
-                if (file != null && w.mediaPlaying) {
+                val shouldPlay = file != null && (w.mediaPlaying || w.mediaAutoPlay) && hudLayer?.visibility == View.VISIBLE
+                if (shouldPlay && file != null) {
                     runCatching {
                         val tv = TextureView(activity).apply {
                             val z = w.mediaZoom.coerceIn(1f, 3f)
-                            scaleX = z
-                            scaleY = z
+                            scaleX = z; scaleY = z
                             surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                                 override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
                                     val tvRef = this@apply
@@ -2532,37 +2169,24 @@ class InGameMenuLayer(
                                             setSurface(Surface(st))
                                             setDataSource(file.absolutePath)
                                             isLooping = w.mediaLoop && (w.mediaEndMs <= w.mediaStartMs || w.mediaEndMs <= 0L)
-                                            val vol = if (w.mediaMuted) 0f else 1f
+                                            val vol = if (w.mediaMuted) 0f else w.mediaVolume.coerceIn(0f, 1f)
                                             setVolume(vol, vol)
-                                            setOnVideoSizeChangedListener { _, vw, vh ->
-                                                applyTextureScale(tvRef, vw, vh, w.mediaScaleMode)
-                                            }
+                                            setOnVideoSizeChangedListener { _, vw, vh -> applyTextureScale(tvRef, vw, vh, w.mediaScaleMode) }
                                             setOnPreparedListener { p ->
                                                 if (w.mediaStartMs > 0L) p.seekTo(w.mediaStartMs.toInt())
-                                                p.start()
+                                                if (w.mediaPlaying) p.start()
                                             }
                                             prepareAsync()
                                         }
-                                        activePlayers.add(Triple(mp, w.mediaStartMs, w.mediaEndMs))
-                                    }.onFailure { err ->
-                                        Log.w(TAG, "Video HUD widget init failed", err)
-                                    }
+                                        activePlayers.add(ActiveVideoEntry(w.id, mp, w.mediaStartMs, w.mediaEndMs))
+                                    }.onFailure { err -> Log.w(TAG, "Video HUD init failed", err) }
                                 }
-
                                 override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) = Unit
                                 override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean = true
                                 override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
                             }
                         }
-                        container.addView(
-                            tv,
-                            FrameLayout.LayoutParams(
-                                FrameLayout.LayoutParams.MATCH_PARENT,
-                                FrameLayout.LayoutParams.MATCH_PARENT
-                            )
-                        )
-                    }.onFailure { err ->
-                        Log.w(TAG, "Video HUD widget view failed", err)
+                        container.addView(tv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
                     }
                 }
                 container
@@ -2580,8 +2204,7 @@ class InGameMenuLayer(
                     }
                     setPadding(dp(w.paddingDp), dp(w.paddingDp / 2), dp(w.paddingDp), dp(w.paddingDp / 2))
                     background = GradientDrawable().apply {
-                        setColor(bgColor)
-                        cornerRadius = radiusPx
+                        setColor(bgColor); cornerRadius = radiusPx
                         if (strokePx > 0) setStroke(strokePx, borderColor)
                     }
                     maxLines = 1
@@ -2594,7 +2217,6 @@ class InGameMenuLayer(
 
         view.alpha = w.opacity.coerceIn(0.1f, 1f)
         view.rotation = w.rotationDeg
-
         if (hudEditMode) {
             view.isClickable = true
             view.isFocusable = false
@@ -2611,22 +2233,16 @@ class InGameMenuLayer(
         var dragStartY = 0f
         var viewStartX = 0f
         var viewStartY = 0f
-
         view.setOnTouchListener { v, event ->
             val parent = hudLayer ?: return@setOnTouchListener false
             val currentCfg = v.tag as? HudWidgetConfig ?: return@setOnTouchListener false
+            if (currentCfg.locked) return@setOnTouchListener true
             val minX = safeLeft.toFloat()
             val maxX = (parent.width - safeRight - v.width).toFloat().coerceAtLeast(minX)
             val minY = safeTop.toFloat()
             val maxY = (parent.height - safeBottom - v.height).toFloat().coerceAtLeast(minY)
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    dragStartX = event.rawX
-                    dragStartY = event.rawY
-                    viewStartX = v.x
-                    viewStartY = v.y
-                    true
-                }
+                MotionEvent.ACTION_DOWN -> { dragStartX = event.rawX; dragStartY = event.rawY; viewStartX = v.x; viewStartY = v.y; true }
                 MotionEvent.ACTION_MOVE -> {
                     v.x = (viewStartX + (event.rawX - dragStartX)).coerceIn(minX, maxX)
                     v.y = (viewStartY + (event.rawY - dragStartY)).coerceIn(minY, maxY)
@@ -2637,9 +2253,7 @@ class InGameMenuLayer(
                     val yf = if (maxY > minY) InGameMenuMetrics.clampFraction((v.y - minY) / (maxY - minY)) else 0f
                     val updated = currentCfg.copy(xFraction = xf, yFraction = yf)
                     v.tag = updated
-                    activeProfile = activeProfile.copy(
-                        hudWidgets = activeProfile.hudWidgets.map { if (it.id == updated.id) updated else it }
-                    )
+                    activeProfile = activeProfile.copy(hudWidgets = activeProfile.hudWidgets.map { if (it.id == updated.id) updated else it })
                     AppearanceStore.saveProfile(activity.applicationContext, activeProfile)
                     true
                 }
@@ -2650,31 +2264,25 @@ class InGameMenuLayer(
 
     private fun layoutHudWidgets() {
         val layer = hudLayer ?: return
-        val rw = layer.width
-        val rh = layer.height
+        val rw = layer.width; val rh = layer.height
         if (rw <= 0 || rh <= 0) return
-
         for (i in 0 until layer.childCount) {
             val child = layer.getChildAt(i)
             val w = child.tag as? HudWidgetConfig ?: continue
             val wPx = dp((w.widthDp * w.scale).roundToInt()).coerceAtLeast(dp(24))
             val hPx = dp((w.heightDp * w.scale).roundToInt()).coerceAtLeast(dp(18))
-            val minX = safeLeft.toFloat()
-            val maxX = (rw - safeRight - wPx).toFloat().coerceAtLeast(minX)
-            val minY = safeTop.toFloat()
-            val maxY = (rh - safeBottom - hPx).toFloat().coerceAtLeast(minY)
+            val minX = safeLeft.toFloat(); val maxX = (rw - safeRight - wPx).toFloat().coerceAtLeast(minX)
+            val minY = safeTop.toFloat(); val maxY = (rh - safeBottom - hPx).toFloat().coerceAtLeast(minY)
             child.x = minX + (maxX - minX) * InGameMenuMetrics.clampFraction(w.xFraction)
             child.y = minY + (maxY - minY) * InGameMenuMetrics.clampFraction(w.yFraction)
         }
     }
 
     private fun updateDynamicHudTexts() {
-        val curCps = currentCps()
-        val cpsStr = InGameMenuMetrics.formatCps(curCps, maxCps)
+        val cpsStr = InGameMenuMetrics.formatCps(currentCps(), maxCps)
         val fpsStr = if (measuredFps > 0) "$measuredFps" else "—"
         val timerStr = InGameMenuMetrics.formatTimer(currentTimerSeconds())
         val clockStr = clockFmt.format(Date())
-
         for ((type, tv) in dynamicTextViews) {
             when (type) {
                 HudWidgetType.FPS -> tv.text = "FPS $fpsStr"
@@ -2687,7 +2295,6 @@ class InGameMenuLayer(
                 else -> Unit
             }
         }
-
         if (isPanelOpen) {
             liveFpsViews.forEach { it.text = fpsStr }
             liveCpsViews.forEach { it.text = cpsStr }
@@ -2698,27 +2305,19 @@ class InGameMenuLayer(
     }
 
     // -------------------------------------------------------------------------
-    // Corner trigger button
+    // Corner trigger button & math
     // -------------------------------------------------------------------------
 
     private fun applyButtonBounds() {
         val root = rootLayer ?: return
         val btn = menuButton ?: return
-        val rw = root.width
-        val rh = root.height
+        val rw = root.width; val rh = root.height
         if (rw <= 0 || rh <= 0) return
-
         val sizePx = dp(sizeDp)
         val lp = btn.layoutParams
-        if (lp.width != sizePx || lp.height != sizePx) {
-            lp.width = sizePx
-            lp.height = sizePx
-            btn.layoutParams = lp
-        }
-        val minX = safeLeft.toFloat()
-        val maxX = (rw - safeRight - sizePx).toFloat().coerceAtLeast(minX)
-        val minY = safeTop.toFloat()
-        val maxY = (rh - safeBottom - sizePx).toFloat().coerceAtLeast(minY)
+        if (lp.width != sizePx || lp.height != sizePx) { lp.width = sizePx; lp.height = sizePx; btn.layoutParams = lp }
+        val minX = safeLeft.toFloat(); val maxX = (rw - safeRight - sizePx).toFloat().coerceAtLeast(minX)
+        val minY = safeTop.toFloat(); val maxY = (rh - safeBottom - sizePx).toFloat().coerceAtLeast(minY)
         btn.x = minX + (maxX - minX) * InGameMenuMetrics.clampFraction(xFraction)
         btn.y = minY + (maxY - minY) * InGameMenuMetrics.clampFraction(yFraction)
         btn.alpha = btnOpacity
@@ -2728,29 +2327,20 @@ class InGameMenuLayer(
         val root = rootLayer ?: return false
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                downRawX = event.rawX
-                downRawY = event.rawY
-                startBtnX = view.x
-                startBtnY = view.y
-                downTimeMs = SystemClock.uptimeMillis()
-                isDragging = false
+                downRawX = event.rawX; downRawY = event.rawY; startBtnX = view.x; startBtnY = view.y
+                downTimeMs = SystemClock.uptimeMillis(); isDragging = false
                 view.animate().scaleX(0.94f).scaleY(0.94f).setDuration(60).start()
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
-                val dx = event.rawX - downRawX
-                val dy = event.rawY - downRawY
+                val dx = event.rawX - downRawX; val dy = event.rawY - downRawY
                 if (!isDragging && hypot(dx, dy) >= DRAG_THRESHOLD_DP * density) isDragging = true
                 if (isDragging) {
                     val sizePx = view.width.coerceAtLeast(dp(sizeDp))
-                    val minX = safeLeft.toFloat()
-                    val maxX = (root.width - safeRight - sizePx).toFloat().coerceAtLeast(minX)
-                    val minY = safeTop.toFloat()
-                    val maxY = (root.height - safeBottom - sizePx).toFloat().coerceAtLeast(minY)
-                    val nx = (startBtnX + dx).coerceIn(minX, maxX)
-                    val ny = (startBtnY + dy).coerceIn(minY, maxY)
-                    view.x = nx
-                    view.y = ny
+                    val minX = safeLeft.toFloat(); val maxX = (root.width - safeRight - sizePx).toFloat().coerceAtLeast(minX)
+                    val minY = safeTop.toFloat(); val maxY = (root.height - safeBottom - sizePx).toFloat().coerceAtLeast(minY)
+                    val nx = (startBtnX + dx).coerceIn(minX, maxX); val ny = (startBtnY + dy).coerceIn(minY, maxY)
+                    view.x = nx; view.y = ny
                     xFraction = if (maxX > minX) (nx - minX) / (maxX - minX) else DEFAULT_X
                     yFraction = if (maxY > minY) (ny - minY) / (maxY - minY) else DEFAULT_Y
                 }
@@ -2758,11 +2348,8 @@ class InGameMenuLayer(
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 view.animate().scaleX(1f).scaleY(1f).setDuration(70).start()
-                if (isDragging) {
-                    savePrefs()
-                } else if (event.actionMasked == MotionEvent.ACTION_UP &&
-                    SystemClock.uptimeMillis() - downTimeMs <= TAP_MAX_MS
-                ) {
+                if (isDragging) savePrefs()
+                else if (event.actionMasked == MotionEvent.ACTION_UP && SystemClock.uptimeMillis() - downTimeMs <= TAP_MAX_MS) {
                     view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     togglePanel()
                 }
@@ -2775,194 +2362,122 @@ class InGameMenuLayer(
 
     private fun applyTextureScale(view: TextureView, vw: Int, vh: Int, mode: BackgroundScaleMode) {
         if (vw <= 0 || vh <= 0 || view.width <= 0 || view.height <= 0) return
-        val tw = view.width.toFloat()
-        val th = view.height.toFloat()
+        val tw = view.width.toFloat(); val th = view.height.toFloat()
         val m = Matrix()
         when (mode) {
-            BackgroundScaleMode.CROP -> {
-                val s = maxOf(tw / vw, th / vh)
-                m.setScale((vw * s) / tw, (vh * s) / th, tw / 2f, th / 2f)
-            }
-            BackgroundScaleMode.FIT -> {
-                val s = minOf(tw / vw, th / vh)
-                m.setScale((vw * s) / tw, (vh * s) / th, tw / 2f, th / 2f)
-            }
+            BackgroundScaleMode.CROP -> { val s = maxOf(tw / vw, th / vh); m.setScale((vw * s) / tw, (vh * s) / th, tw / 2f, th / 2f) }
+            BackgroundScaleMode.FIT -> { val s = minOf(tw / vw, th / vh); m.setScale((vw * s) / tw, (vh * s) / th, tw / 2f, th / 2f) }
             BackgroundScaleMode.STRETCH -> Unit
         }
         view.setTransform(m)
     }
 
-    private fun parseColorSafe(hex: String, fallback: Int): Int =
-        runCatching { Color.parseColor(hex) }.getOrDefault(fallback)
-
+    private fun parseColorSafe(hex: String, fallback: Int): Int = runCatching { Color.parseColor(hex) }.getOrDefault(fallback)
     private fun parseColorWithAlpha(hex: String, fallback: Int, alpha: Float): Int {
         val base = parseColorSafe(hex, fallback)
-        val a = (alpha.coerceIn(0f, 1f) * 255).roundToInt()
-        return Color.argb(a, Color.red(base), Color.green(base), Color.blue(base))
+        return Color.argb((alpha.coerceIn(0f, 1f) * 255).roundToInt(), Color.red(base), Color.green(base), Color.blue(base))
     }
-
     private fun dp(value: Int): Int = (value * density).roundToInt()
 
     // -------------------------------------------------------------------------
-    // Custom crisp geometric views (unified style, zero emoji)
+    // Monochrome geometric icons & shapes
     // -------------------------------------------------------------------------
 
-    private class MenuIconView(
-        context: Context,
-        private val kind: IconKind,
-        iconColor: Int
-    ) : View(context) {
+    private class MenuIconView(context: Context, private val kind: IconKind, iconColor: Int) : View(context) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = iconColor
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.SQUARE
-            strokeJoin = Paint.Join.MITER
+            color = iconColor; style = Paint.Style.STROKE; strokeCap = Paint.Cap.SQUARE; strokeJoin = Paint.Join.MITER
         }
         private val rect = RectF()
         private val path = Path()
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            val w = width.toFloat()
-            val h = height.toFloat()
+            val w = width.toFloat(); val h = height.toFloat()
             if (w <= 0f || h <= 0f) return
-            val sw = (minOf(w, h) * 0.11f).coerceAtLeast(1.3f)
+            val sw = (minOf(w, h) * 0.11f).coerceAtLeast(1.2f)
             paint.strokeWidth = sw
-            val p = sw * 1.1f
-
+            val p = sw * 1.15f
             when (kind) {
                 IconKind.HUD -> {
-                    rect.set(p, p * 1.3f, w - p, h - p * 1.3f)
-                    canvas.drawRect(rect, paint)
+                    rect.set(p, p * 1.3f, w - p, h - p * 1.3f); canvas.drawRect(rect, paint)
                     canvas.drawLine(w * 0.25f, h * 0.42f, w * 0.55f, h * 0.42f, paint)
                     canvas.drawLine(w * 0.25f, h * 0.62f, w * 0.72f, h * 0.62f, paint)
                 }
-                IconKind.GAME -> {
-                    val cx = w / 2f
-                    val cy = h * 0.56f
-                    val r = (minOf(w, h) * 0.34f)
+                IconKind.BUTTONS -> {
+                    val t = minOf(w, h) * 0.16f; val cx = w / 2f; val cy = h / 2f
+                    path.reset(); path.moveTo(cx - t, p); path.lineTo(cx + t, p); path.lineTo(cx + t, cy - t)
+                    path.lineTo(w - p, cy - t); path.lineTo(w - p, cy + t); path.lineTo(cx + t, cy + t)
+                    path.lineTo(cx + t, h - p); path.lineTo(cx - t, h - p); path.lineTo(cx - t, cy + t)
+                    path.lineTo(p, cy + t); path.lineTo(p, cy - t); path.lineTo(cx - t, cy - t); path.close()
+                    canvas.drawPath(path, paint)
+                }
+                IconKind.IMAGES -> {
+                    rect.set(p, p, w - p, h - p); canvas.drawRect(rect, paint)
+                    path.reset(); path.moveTo(p, h * 0.74f); path.lineTo(w * 0.36f, h * 0.48f); path.lineTo(w * 0.62f, h * 0.68f); path.lineTo(w * 0.8f, h * 0.56f); path.lineTo(w - p, h * 0.74f)
+                    canvas.drawPath(path, paint)
+                }
+                IconKind.VIDEOS -> {
+                    rect.set(p, p * 1.3f, w - p, h - p * 1.3f); canvas.drawRect(rect, paint)
+                    path.reset(); path.moveTo(w * 0.4f, h * 0.34f); path.lineTo(w * 0.68f, h * 0.5f); path.lineTo(w * 0.4f, h * 0.66f); path.close()
+                    canvas.drawPath(path, paint)
+                }
+                IconKind.WIDGETS -> {
+                    val cx = w / 2f; val cy = h * 0.55f; val r = minOf(w, h) * 0.33f
                     canvas.drawCircle(cx, cy, r, paint)
                     canvas.drawLine(cx, cy, cx + r * 0.45f, cy - r * 0.35f, paint)
                     canvas.drawLine(cx - r * 0.35f, p, cx + r * 0.35f, p, paint)
                 }
-                IconKind.CONTROLS -> {
-                    val t = minOf(w, h) * 0.16f
-                    val cx = w / 2f
-                    val cy = h / 2f
-                    path.reset()
-                    path.moveTo(cx - t, p)
-                    path.lineTo(cx + t, p)
-                    path.lineTo(cx + t, cy - t)
-                    path.lineTo(w - p, cy - t)
-                    path.lineTo(w - p, cy + t)
-                    path.lineTo(cx + t, cy + t)
-                    path.lineTo(cx + t, h - p)
-                    path.lineTo(cx - t, h - p)
-                    path.lineTo(cx - t, cy + t)
-                    path.lineTo(p, cy + t)
-                    path.lineTo(p, cy - t)
-                    path.lineTo(cx - t, cy - t)
-                    path.close()
-                    canvas.drawPath(path, paint)
-                }
                 IconKind.VOICE -> {
                     val cx = w / 2f
-                    rect.set(cx - w * 0.17f, p, cx + w * 0.17f, h * 0.56f)
-                    canvas.drawRoundRect(rect, w * 0.17f, w * 0.17f, paint)
-                    rect.set(cx - w * 0.32f, h * 0.28f, cx + w * 0.32f, h * 0.72f)
-                    canvas.drawArc(rect, 0f, 180f, false, paint)
+                    rect.set(cx - w * 0.17f, p, cx + w * 0.17f, h * 0.56f); canvas.drawRoundRect(rect, w * 0.17f, w * 0.17f, paint)
+                    rect.set(cx - w * 0.32f, h * 0.28f, cx + w * 0.32f, h * 0.72f); canvas.drawArc(rect, 0f, 180f, false, paint)
                     canvas.drawLine(cx, h * 0.72f, cx, h - p, paint)
                 }
-                IconKind.MORE -> {
+                IconKind.SETTINGS -> {
                     canvas.drawLine(p, h * 0.28f, w - p, h * 0.28f, paint)
                     canvas.drawLine(p, h * 0.50f, w - p, h * 0.50f, paint)
                     canvas.drawLine(p, h * 0.72f, w - p, h * 0.72f, paint)
                 }
                 IconKind.CLOSE -> {
-                    val q = w * 0.2f
-                    canvas.drawLine(q, q, w - q, h - q, paint)
-                    canvas.drawLine(w - q, q, q, h - q, paint)
+                    val q = w * 0.2f; canvas.drawLine(q, q, w - q, h - q, paint); canvas.drawLine(w - q, q, q, h - q, paint)
                 }
                 IconKind.BACK -> {
-                    path.reset()
-                    path.moveTo(w * 0.66f, h * 0.2f)
-                    path.lineTo(w * 0.34f, h * 0.5f)
-                    path.lineTo(w * 0.66f, h * 0.8f)
-                    canvas.drawPath(path, paint)
+                    path.reset(); path.moveTo(w * 0.66f, h * 0.2f); path.lineTo(w * 0.34f, h * 0.5f); path.lineTo(w * 0.66f, h * 0.8f); canvas.drawPath(path, paint)
                 }
                 IconKind.CHEVRON -> {
-                    path.reset()
-                    path.moveTo(w * 0.34f, h * 0.2f)
-                    path.lineTo(w * 0.66f, h * 0.5f)
-                    path.lineTo(w * 0.34f, h * 0.8f)
-                    canvas.drawPath(path, paint)
+                    path.reset(); path.moveTo(w * 0.34f, h * 0.2f); path.lineTo(w * 0.66f, h * 0.5f); path.lineTo(w * 0.34f, h * 0.8f); canvas.drawPath(path, paint)
                 }
                 IconKind.MOVE -> {
-                    val cx = w / 2f
-                    val cy = h / 2f
-                    canvas.drawLine(cx, p, cx, h - p, paint)
-                    canvas.drawLine(p, cy, w - p, cy, paint)
-                    canvas.drawLine(cx - w * 0.16f, p + h * 0.16f, cx, p, paint)
-                    canvas.drawLine(cx + w * 0.16f, p + h * 0.16f, cx, p, paint)
-                    canvas.drawLine(cx - w * 0.16f, h - p - h * 0.16f, cx, h - p, paint)
-                    canvas.drawLine(cx + w * 0.16f, h - p - h * 0.16f, cx, h - p, paint)
-                    canvas.drawLine(p + w * 0.16f, cy - h * 0.16f, p, cy, paint)
-                    canvas.drawLine(p + w * 0.16f, cy + h * 0.16f, p, cy, paint)
-                    canvas.drawLine(w - p - w * 0.16f, cy - h * 0.16f, w - p, cy, paint)
-                    canvas.drawLine(w - p - w * 0.16f, cy + h * 0.16f, w - p, cy, paint)
+                    val cx = w / 2f; val cy = h / 2f
+                    canvas.drawLine(cx, p, cx, h - p, paint); canvas.drawLine(p, cy, w - p, cy, paint)
+                    canvas.drawLine(cx - w * 0.16f, p + h * 0.16f, cx, p, paint); canvas.drawLine(cx + w * 0.16f, p + h * 0.16f, cx, p, paint)
+                    canvas.drawLine(cx - w * 0.16f, h - p - h * 0.16f, cx, h - p, paint); canvas.drawLine(cx + w * 0.16f, h - p - h * 0.16f, cx, h - p, paint)
+                    canvas.drawLine(p + w * 0.16f, cy - h * 0.16f, p, cy, paint); canvas.drawLine(p + w * 0.16f, cy + h * 0.16f, p, cy, paint)
+                    canvas.drawLine(w - p - w * 0.16f, cy - h * 0.16f, w - p, cy, paint); canvas.drawLine(w - p - w * 0.16f, cy + h * 0.16f, w - p, cy, paint)
                 }
             }
         }
     }
 
-    private class ShapeWidgetView(
-        context: Context,
-        private val shapeType: HudShapeType,
-        fillColor: Int,
-        borderColor: Int,
-        private val borderWidthDp: Float,
-        private val cornerRadiusDp: Int
-    ) : View(context) {
+    private class ShapeWidgetView(context: Context, private val shapeType: HudShapeType, fillColor: Int, borderColor: Int, private val borderWidthDp: Float, private val cornerRadiusDp: Int) : View(context) {
         private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fillColor; style = Paint.Style.FILL }
         private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = borderColor; style = Paint.Style.STROKE }
-        private val rect = RectF()
-        private val path = Path()
-
+        private val rect = RectF(); private val path = Path()
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             val d = resources.displayMetrics.density
             val sw = borderWidthDp * d
             strokePaint.strokeWidth = sw.coerceAtLeast(if (shapeType == HudShapeType.LINE) 1.5f * d else 0f)
-            val pad = sw / 2f
-            rect.set(pad, pad, width - pad, height - pad)
+            val pad = sw / 2f; rect.set(pad, pad, width - pad, height - pad)
             when (shapeType) {
-                HudShapeType.ROUNDED_RECT -> {
-                    val r = cornerRadiusDp * d
-                    canvas.drawRoundRect(rect, r, r, fillPaint)
-                    if (sw > 0f) canvas.drawRoundRect(rect, r, r, strokePaint)
-                }
-                HudShapeType.PILL -> {
-                    val r = height / 2f
-                    canvas.drawRoundRect(rect, r, r, fillPaint)
-                    if (sw > 0f) canvas.drawRoundRect(rect, r, r, strokePaint)
-                }
-                HudShapeType.CIRCLE -> {
-                    canvas.drawOval(rect, fillPaint)
-                    if (sw > 0f) canvas.drawOval(rect, strokePaint)
-                }
+                HudShapeType.ROUNDED_RECT -> { val r = cornerRadiusDp * d; canvas.drawRoundRect(rect, r, r, fillPaint); if (sw > 0f) canvas.drawRoundRect(rect, r, r, strokePaint) }
+                HudShapeType.PILL -> { val r = height / 2f; canvas.drawRoundRect(rect, r, r, fillPaint); if (sw > 0f) canvas.drawRoundRect(rect, r, r, strokePaint) }
+                HudShapeType.CIRCLE -> { canvas.drawOval(rect, fillPaint); if (sw > 0f) canvas.drawOval(rect, strokePaint) }
                 HudShapeType.DIAMOND -> {
-                    path.reset()
-                    path.moveTo(width / 2f, pad)
-                    path.lineTo(width - pad, height / 2f)
-                    path.lineTo(width / 2f, height - pad)
-                    path.lineTo(pad, height / 2f)
-                    path.close()
-                    canvas.drawPath(path, fillPaint)
-                    if (sw > 0f) canvas.drawPath(path, strokePaint)
+                    path.reset(); path.moveTo(width / 2f, pad); path.lineTo(width - pad, height / 2f); path.lineTo(width / 2f, height - pad); path.lineTo(pad, height / 2f); path.close()
+                    canvas.drawPath(path, fillPaint); if (sw > 0f) canvas.drawPath(path, strokePaint)
                 }
-                HudShapeType.LINE -> {
-                    canvas.drawLine(0f, height / 2f, width.toFloat(), height / 2f, strokePaint)
-                }
+                HudShapeType.LINE -> canvas.drawLine(0f, height / 2f, width.toFloat(), height / 2f, strokePaint)
             }
         }
     }
@@ -2970,40 +2485,25 @@ class InGameMenuLayer(
     private class MenuFabView(context: Context) : View(context) {
         private var active = false
         private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_FAB_BG }
-        private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            color = COLOR_BORDER_STRONG
-        }
-        private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.SQUARE
-            color = COLOR_TEXT_MAIN
-        }
+        private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = COLOR_BORDER_STRONG }
+        private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.SQUARE; color = COLOR_TEXT_MAIN }
         private val rect = RectF()
-
         fun setActive(isActive: Boolean) {
             active = isActive
             rimPaint.color = if (isActive) COLOR_MC_GREEN_LIGHT else COLOR_BORDER_STRONG
             fillPaint.color = if (isActive) 0xEE22301F.toInt() else COLOR_FAB_BG
             invalidate()
         }
-
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            val w = width.toFloat()
-            val h = height.toFloat()
-            val d = resources.displayMetrics.density
-            val inset = 1.0f * d
-            val radius = 2.5f * d
+            val w = width.toFloat(); val h = height.toFloat(); val d = resources.displayMetrics.density
+            val inset = 1.0f * d; val radius = 2.5f * d
             rect.set(inset, inset, w - inset, h - inset)
             canvas.drawRoundRect(rect, radius, radius, fillPaint)
             rimPaint.strokeWidth = (if (active) 1.5f else 1.0f) * d
             canvas.drawRoundRect(rect, radius, radius, rimPaint)
             iconPaint.strokeWidth = 1.8f * d
-            val cx = w * 0.5f
-            val cy = h * 0.5f
-            val hw = w * 0.21f
-            val gap = h * 0.14f
+            val cx = w * 0.5f; val cy = h * 0.5f; val hw = w * 0.21f; val gap = h * 0.14f
             canvas.drawLine(cx - hw, cy - gap, cx + hw, cy - gap, iconPaint)
             canvas.drawLine(cx - hw, cy, cx + hw * 0.65f, cy, iconPaint)
             canvas.drawLine(cx - hw, cy + gap, cx + hw, cy + gap, iconPaint)

@@ -286,7 +286,7 @@ class MainActivity : AppCompatActivity() {
                                     if (isWide) {
                                         Spacer(Modifier.width(8.dp))
                                         Text(
-                                            "BedrockCraft",
+                                            "Кукурузный Лаунчер",
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             color = MaterialTheme.colorScheme.onSurface,

@@ -7,6 +7,7 @@ import android.provider.OpenableColumns
 import com.bedrockcraft.launcher.core.model.AppearanceProfile
 import com.bedrockcraft.launcher.core.model.BackgroundConfig
 import com.bedrockcraft.launcher.core.model.BackgroundMediaType
+import com.bedrockcraft.launcher.core.model.GameControlsConfig
 import com.bedrockcraft.launcher.core.model.HudFontFamily
 import com.bedrockcraft.launcher.core.model.HudShapeType
 import com.bedrockcraft.launcher.core.model.HudWidgetConfig
@@ -168,26 +169,50 @@ object AppearanceStore {
         )
     )
 
+    fun presetMiniGames(): AppearanceProfile = AppearanceProfile(
+        id = "preset_minigames",
+        name = "Mini Games",
+        isActive = false,
+        hudWidgets = listOf(
+            HudWidgetConfig(id = "mg_fps", type = HudWidgetType.FPS, label = "FPS", xFraction = 0.02f, yFraction = 0.04f, widthDp = 76, heightDp = 26, borderColorHex = "#5CA8DC", cornerRadiusDp = 2),
+            HudWidgetConfig(id = "mg_cps", type = HudWidgetType.CPS, label = "CPS", xFraction = 0.02f, yFraction = 0.12f, widthDp = 86, heightDp = 26, borderColorHex = "#2EC46A", cornerRadiusDp = 2),
+            HudWidgetConfig(id = "mg_timer", type = HudWidgetType.TIMER, label = "TIMER", xFraction = 0.50f, yFraction = 0.04f, widthDp = 84, heightDp = 26, borderColorHex = "#E0A43B", cornerRadiusDp = 2)
+        ),
+        virtualControls = GameControlsStore.presetMiniGames()
+    )
+
+    fun presetCustom(): AppearanceProfile = AppearanceProfile(
+        id = "preset_custom",
+        name = "Custom",
+        isActive = false,
+        hudWidgets = listOf(
+            HudWidgetConfig(id = "cust_fps", type = HudWidgetType.FPS, label = "FPS", xFraction = 0.02f, yFraction = 0.04f, widthDp = 76, heightDp = 26, cornerRadiusDp = 2)
+        ),
+        virtualControls = GameControlsStore.presetMinimal()
+    )
+
     fun defaultProfiles(): List<AppearanceProfile> = listOf(
-        presetMinimal(),
-        presetPvp(),
-        presetSurvival()
+        presetMinimal().copy(virtualControls = GameControlsStore.presetMinimal()),
+        presetPvp().copy(virtualControls = GameControlsStore.presetPvp()),
+        presetSurvival().copy(virtualControls = GameControlsStore.presetSurvival()),
+        presetMiniGames(),
+        presetCustom()
     )
 
     fun createDefaultWidget(type: HudWidgetType): HudWidgetConfig {
         val id = "hud_${type.name.lowercase()}_${UUID.randomUUID().toString().take(6)}"
         return when (type) {
             HudWidgetType.FPS -> HudWidgetConfig(id = id, type = type, label = "FPS", widthDp = 78, heightDp = 28)
-            HudWidgetType.CPS -> HudWidgetConfig(id = id, type = type, label = "CPS", widthDp = 92, heightDp = 28, borderColorHex = "#319795")
-            HudWidgetType.COORDS -> HudWidgetConfig(id = id, type = type, label = "XYZ", widthDp = 122, heightDp = 28, borderColorHex = "#4FB5A8")
+            HudWidgetType.CPS -> HudWidgetConfig(id = id, type = type, label = "CPS", widthDp = 92, heightDp = 28, borderColorHex = "#57A640")
+            HudWidgetType.COORDS -> HudWidgetConfig(id = id, type = type, label = "XYZ", widthDp = 122, heightDp = 28, borderColorHex = "#6E7A8A")
             HudWidgetType.PING -> HudWidgetConfig(id = id, type = type, label = "PING", widthDp = 82, heightDp = 28, borderColorHex = "#5CA8DC")
             HudWidgetType.TIMER -> HudWidgetConfig(id = id, type = type, label = "TIMER", widthDp = 88, heightDp = 28, borderColorHex = "#E0A43B")
             HudWidgetType.CLOCK -> HudWidgetConfig(id = id, type = type, label = "CLOCK", widthDp = 88, heightDp = 28, borderColorHex = "#94A3B8")
-            HudWidgetType.CUSTOM_TEXT -> HudWidgetConfig(id = id, type = type, label = "Text", widthDp = 120, heightDp = 30, customText = "BedrockCraft", fontFamily = HudFontFamily.SANS)
-            HudWidgetType.IMAGE_WIDGET -> HudWidgetConfig(id = id, type = type, label = "Image", widthDp = 88, heightDp = 88, bgAlpha = 0.25f, borderWidthDp = 0.5f, cornerRadiusDp = 10, paddingDp = 0)
-            HudWidgetType.VIDEO_WIDGET -> HudWidgetConfig(id = id, type = type, label = "Video", widthDp = 128, heightDp = 72, bgAlpha = 0.35f, borderWidthDp = 0.5f, cornerRadiusDp = 8, paddingDp = 0, mediaLoop = true, mediaMuted = true, mediaPlaying = true)
-            HudWidgetType.SHAPE -> HudWidgetConfig(id = id, type = type, label = "Shape", widthDp = 72, heightDp = 36, shapeType = HudShapeType.ROUNDED_RECT, bgColorHex = "#2EC46A", bgAlpha = 0.35f, borderColorHex = "#2EC46A", borderWidthDp = 1.5f, cornerRadiusDp = 8)
-            HudWidgetType.VOICE_INDICATOR -> HudWidgetConfig(id = id, type = type, label = "Voice", widthDp = 88, heightDp = 28, borderColorHex = "#2EC46A")
+            HudWidgetType.CUSTOM_TEXT -> HudWidgetConfig(id = id, type = type, label = "Text", widthDp = 120, heightDp = 30, customText = "Кукурузный Лаунчер", fontFamily = HudFontFamily.SANS)
+            HudWidgetType.IMAGE_WIDGET -> HudWidgetConfig(id = id, type = type, label = "Image", widthDp = 88, heightDp = 88, bgAlpha = 0.25f, borderWidthDp = 0.5f, cornerRadiusDp = 4, paddingDp = 0)
+            HudWidgetType.VIDEO_WIDGET -> HudWidgetConfig(id = id, type = type, label = "Video", widthDp = 128, heightDp = 72, bgAlpha = 0.35f, borderWidthDp = 0.5f, cornerRadiusDp = 4, paddingDp = 0, mediaLoop = true, mediaMuted = true, mediaVolume = 1.0f, mediaAutoPlay = true, mediaPlaying = true)
+            HudWidgetType.SHAPE -> HudWidgetConfig(id = id, type = type, label = "Shape", widthDp = 72, heightDp = 36, shapeType = HudShapeType.ROUNDED_RECT, bgColorHex = "#3C8527", bgAlpha = 0.35f, borderColorHex = "#57A640", borderWidthDp = 1.5f, cornerRadiusDp = 4)
+            HudWidgetType.VOICE_INDICATOR -> HudWidgetConfig(id = id, type = type, label = "Voice", widthDp = 88, heightDp = 28, borderColorHex = "#57A640")
         }
     }
 
@@ -230,16 +255,32 @@ object AppearanceStore {
 
     fun saveProfile(context: Context, profile: AppearanceProfile): List<AppearanceProfile> {
         val current = loadAll(context).toMutableList()
-        val updated = profile.copy(updatedAt = System.currentTimeMillis())
+        val updated = profile.copy(format = "bcl_hud_profile_v1", updatedAt = System.currentTimeMillis())
         val idx = current.indexOfFirst { it.id == updated.id }
         if (idx >= 0) current[idx] = updated else current.add(updated)
         persist(context, current)
+        val vc = updated.virtualControls
+        if (updated.isActive && vc != null) {
+            GameControlsStore.save(context, vc)
+        }
         return current
     }
 
+    fun syncControlsToActiveProfile(context: Context, config: GameControlsConfig): List<AppearanceProfile> {
+        val clean = GameControlsStore.sanitize(config)
+        val active = getActive(context)
+        return saveProfile(context, active.copy(virtualControls = clean))
+    }
+
     fun setActive(context: Context, profileId: String): List<AppearanceProfile> {
-        val updated = loadAll(context).map { it.copy(isActive = it.id == profileId) }
+        val all = loadAll(context)
+        val updated = all.map { it.copy(isActive = it.id == profileId) }
         persist(context, updated)
+        val newActive = updated.firstOrNull { it.isActive }
+        val linkedControls = newActive?.virtualControls
+        if (linkedControls != null) {
+            GameControlsStore.save(context, linkedControls)
+        }
         return updated
     }
 
@@ -247,14 +288,21 @@ object AppearanceStore {
         val clean = name.trim().ifBlank { "Custom" }
         val base = cloneFrom ?: getActive(context)
         val newProf = base.copy(
+            format = "bcl_hud_profile_v1",
             id = "profile_${UUID.randomUUID().toString().take(8)}",
             name = clean,
             isActive = true,
+            virtualControls = base.virtualControls ?: GameControlsStore.load(context),
             updatedAt = System.currentTimeMillis()
         )
         val updated = loadAll(context).map { it.copy(isActive = false) } + newProf
         persist(context, updated)
         return updated
+    }
+
+    fun duplicateProfile(context: Context, profileId: String): List<AppearanceProfile> {
+        val base = loadAll(context).firstOrNull { it.id == profileId } ?: return loadAll(context)
+        return createProfile(context, "${base.name} Copy", cloneFrom = base)
     }
 
     fun renameProfile(context: Context, profileId: String, newName: String): List<AppearanceProfile> {
@@ -274,6 +322,9 @@ object AppearanceStore {
             remaining[0] = remaining[0].copy(isActive = true)
         }
         persist(context, remaining)
+        remaining.firstOrNull { it.isActive }?.virtualControls?.let {
+            GameControlsStore.save(context, it)
+        }
         return remaining
     }
 
