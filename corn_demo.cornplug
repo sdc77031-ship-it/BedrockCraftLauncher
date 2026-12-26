@@ -1,0 +1,64 @@
+{
+  "id": "corn.sample.welcome",
+  "name": "Corn Sample Plugin",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "author": "SeamedCorn17140",
+  "description": "Пробный плагин .cornplug для Кукурузного Лаунчера: тема Corn Gold, баннер, быстрые виджеты и действия меню.",
+  "type": "WIDGET",
+  "permissions": [
+    "HOME_WIDGET",
+    "QUICK_MENU",
+    "THEME_OVERRIDE"
+  ],
+  "iconHex": "#E0A43B",
+  "minLauncherVersion": "3.5.0",
+  "homeBannerText": "Кукурузный Лаунчер • Пробный плагин .cornplug активен",
+  "themeTokens": {
+    "id": "corn_gold_dark",
+    "name": "Corn Gold Dark",
+    "primaryHex": "#E0A43B",
+    "secondaryHex": "#57A640",
+    "bgHex": "#101012",
+    "surfaceHex": "#18181C",
+    "surfaceHighHex": "#222228",
+    "textHex": "#F2F2F4",
+    "mutedTextHex": "#A6A6B0",
+    "outlineHex": "#3A3A42",
+    "cornerRadiusDp": 4,
+    "isDark": true
+  },
+  "extraWidgets": [
+    {
+      "id": "w_corn_forge",
+      "title": "Forge & Аддоны",
+      "body": "Быстрый переход к каталогу дополнений и ресурс-паков Bedrock.",
+      "accentHex": "#E0A43B",
+      "targetRoute": "forge"
+    },
+    {
+      "id": "w_corn_voice",
+      "title": "Voice Chat",
+      "body": "Открыть голосовые комнаты и управление микрофоном.",
+      "accentHex": "#57A640",
+      "targetRoute": "voice"
+    }
+  ],
+  "quickMenuActions": [
+    {
+      "id": "qa_corn_cps",
+      "label": "Reset CPS",
+      "action": "reset_cps"
+    },
+    {
+      "id": "qa_corn_timer",
+      "label": "Start/Pause Timer",
+      "action": "toggle_timer"
+    },
+    {
+      "id": "qa_corn_mute",
+      "label": "Toggle Mic",
+      "action": "toggle_mute"
+    }
+  ]
+}
