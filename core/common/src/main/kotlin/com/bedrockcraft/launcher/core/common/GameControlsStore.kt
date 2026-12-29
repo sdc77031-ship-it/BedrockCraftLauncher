@@ -17,7 +17,8 @@ import java.nio.charset.StandardCharsets
  */
 object GameControlsStore {
     private const val FILE_NAME = "game_controls_v1.json"
-    const val MAX_BUTTONS = 48
+    // Technical memory/layout safety guard only (well above any practical HUD; no artificial 9-button cap)
+    const val MAX_BUTTONS = 128
     private val gson = GsonBuilder().setPrettyPrinting().create()
 
     // Reserved negative codes dispatched as Android MotionEvent mouse/scroll events
@@ -315,6 +316,7 @@ object GameControlsStore {
             enabled = config.enabled,
             editModeLocked = config.editModeLocked,
             unbufferedTouchEnabled = config.unbufferedTouchEnabled,
+            inputDebugLogEnabled = config.inputDebugLogEnabled,
             buttons = rawButtons.filterNotNull().take(MAX_BUTTONS).map { b ->
                 val resolvedBehavior = (b.behavior as KeyBehavior?)
                     ?: if (b.toggleMode) KeyBehavior.TOGGLE else KeyBehavior.HOLD

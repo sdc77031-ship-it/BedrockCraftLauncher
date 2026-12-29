@@ -20,21 +20,38 @@ import com.bedrockcraft.launcher.core.model.CustomThemeTokens
  * Unified Corn Launcher ("Кукурузный Лаунчер") design tokens.
  * Single muted warm corn-amber accent on calm neutral charcoal surfaces (zero neon/teal/rainbow).
  */
+object CornSpacing {
+    val xs = 4.dp
+    val sm = 8.dp
+    val md = 12.dp
+    val lg = 16.dp
+}
+
+/**
+ * Unified Corn Launcher ("Кукурузный Лаунчер") flat dark design tokens.
+ * Single restrained corn-amber accent (#D49B35) on flat neutral charcoal surfaces.
+ */
 object CornTokens {
-    val Amber = Color(0xFFD4A03E)
-    val AmberBright = Color(0xFFE2B355)
-    val AmberDark = Color(0xFF9E731E)
+    val Amber = Color(0xFFD49B35)
+    val AmberBright = Color(0xFFD49B35)
+    val AmberDark = Color(0xFFB88328)
     val AmberContainerDark = Color(0xFF2B2416)
     val AmberContainerLight = Color(0xFFF3E6CA)
 
-    val NeutralDarkBg = Color(0xFF0E0F12)
-    val NeutralDarkSidebar = Color(0xFF121418)
-    val NeutralDarkSurface = Color(0xFF15171B)
-    val NeutralDarkSurfaceHigh = Color(0xFF1C1F25)
-    val NeutralDarkSurfaceElevated = Color(0xFF22262E)
-    val NeutralDarkOutline = Color(0xFF262A32)
-    val NeutralDarkText = Color(0xFFE8EAEE)
-    val NeutralDarkMuted = Color(0xFF969CA8)
+    val NeutralDarkBg = Color(0xFF0F1012)
+    val NeutralDarkSidebar = Color(0xFF0F1012)
+    val NeutralDarkSurface = Color(0xFF17191C)
+    val NeutralDarkSurfaceHigh = Color(0xFF202328)
+    val NeutralDarkSurfaceElevated = Color(0xFF202328)
+    val NeutralDarkOutline = Color(0xFF2C3037)
+    val NeutralDarkDivider = Color(0xFF24272D)
+    val NeutralDarkText = Color(0xFFE8EAED)
+    val NeutralDarkSecondary = Color(0xFF9AA0A6)
+    val NeutralDarkMuted = Color(0xFF6E747E)
+
+    val StatusSuccess = Color(0xFF4FA36B)
+    val StatusWarning = Color(0xFFC9923B)
+    val StatusError = Color(0xFFC95B5B)
 
     val NeutralLightBg = Color(0xFFF4F5F7)
     val NeutralLightSidebar = Color(0xFFEBEDF1)
@@ -48,13 +65,14 @@ object CornTokens {
 object BedrockColors {
     // Harmonized aliases pointing to CornTokens so every screen shares one cohesive accent
     val Emerald = CornTokens.Amber
-    val EmeraldBright = CornTokens.AmberBright
+    val EmeraldBright = CornTokens.Amber
     val EmeraldDark = CornTokens.AmberDark
-    val Teal = Color(0xFF8C93A0)
-    val TealGlow = Color(0xFFA7AEBA)
-    val Danger = Color(0xFFC94A4A)
-    val Warning = Color(0xFFD4A03E)
-    val Info = Color(0xFF6B8FB8)
+    val Teal = Color(0xFF9AA0A6)
+    val TealGlow = Color(0xFF9AA0A6)
+    val Success = CornTokens.StatusSuccess
+    val Danger = CornTokens.StatusError
+    val Warning = CornTokens.StatusWarning
+    val Info = Color(0xFF6E747E)
 
     // Neutral charcoal surfaces
     val DarkBg = CornTokens.NeutralDarkBg
@@ -63,8 +81,10 @@ object BedrockColors {
     val DarkSurfaceHigh = CornTokens.NeutralDarkSurfaceHigh
     val DarkSurfaceElevated = CornTokens.NeutralDarkSurfaceElevated
     val DarkOutline = CornTokens.NeutralDarkOutline
+    val DarkDivider = CornTokens.NeutralDarkDivider
     val DarkText = CornTokens.NeutralDarkText
-    val DarkTextMuted = CornTokens.NeutralDarkMuted
+    val DarkTextMuted = CornTokens.NeutralDarkSecondary
+    val DarkTextDim = CornTokens.NeutralDarkMuted
 
     // Neutral clean light palette
     val LightBg = CornTokens.NeutralLightBg
@@ -78,23 +98,23 @@ object BedrockColors {
 
 private val DarkScheme = darkColorScheme(
     primary = CornTokens.Amber,
-    onPrimary = Color(0xFF14110A),
+    onPrimary = Color(0xFF12100A),
     primaryContainer = CornTokens.AmberContainerDark,
-    onPrimaryContainer = Color(0xFFF1E0B8),
-    secondary = Color(0xFF8C93A0),
-    onSecondary = Color(0xFF121418),
-    secondaryContainer = Color(0xFF20232A),
-    onSecondaryContainer = Color(0xFFD4D8DF),
-    tertiary = Color(0xFFB5BDC9),
+    onPrimaryContainer = Color(0xFFE8EAED),
+    secondary = CornTokens.NeutralDarkSecondary,
+    onSecondary = Color(0xFF0F1012),
+    secondaryContainer = CornTokens.NeutralDarkSurfaceHigh,
+    onSecondaryContainer = CornTokens.NeutralDarkText,
+    tertiary = CornTokens.NeutralDarkMuted,
     background = CornTokens.NeutralDarkBg,
     onBackground = CornTokens.NeutralDarkText,
     surface = CornTokens.NeutralDarkSurface,
     onSurface = CornTokens.NeutralDarkText,
     surfaceVariant = CornTokens.NeutralDarkSurfaceHigh,
-    onSurfaceVariant = CornTokens.NeutralDarkMuted,
+    onSurfaceVariant = CornTokens.NeutralDarkSecondary,
     outline = CornTokens.NeutralDarkOutline,
-    outlineVariant = Color(0xFF1E2128),
-    error = BedrockColors.Danger
+    outlineVariant = CornTokens.NeutralDarkDivider,
+    error = CornTokens.StatusError
 )
 
 private val LightScheme = lightColorScheme(
@@ -115,15 +135,15 @@ private val LightScheme = lightColorScheme(
     onSurfaceVariant = CornTokens.NeutralLightMuted,
     outline = CornTokens.NeutralLightOutline,
     outlineVariant = Color(0xFFE2E5EB),
-    error = BedrockColors.Danger
+    error = CornTokens.StatusError
 )
 
-// Crisp, disciplined desktop-client geometry (4dp standard, never puffy bubbles)
+// Disciplined flat geometry: 6dp chips/badges, 8dp buttons/fields, 10dp cards, 12dp dialogs
 private val BedrockShapes = Shapes(
-    small = RoundedCornerShape(3.dp),
-    medium = RoundedCornerShape(4.dp),
-    large = RoundedCornerShape(6.dp),
-    extraLarge = RoundedCornerShape(8.dp)
+    small = RoundedCornerShape(6.dp),
+    medium = RoundedCornerShape(8.dp),
+    large = RoundedCornerShape(10.dp),
+    extraLarge = RoundedCornerShape(12.dp)
 )
 
 // Compact unified typography scale (zero oversized shouty headlines)

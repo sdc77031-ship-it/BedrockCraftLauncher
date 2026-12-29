@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -87,6 +89,7 @@ import java.nio.charset.StandardCharsets
 import java.util.UUID
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun VirtualKeysScreen(
     vm: MainViewModel,
@@ -165,68 +168,78 @@ fun VirtualKeysScreen(
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Top toggles
-        Row(
+        // Top toggles (flat 10dp card containers with 1dp border, zero elevation)
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(4.dp))
+                .clip(RoundedCornerShape(10.dp))
                 .background(MaterialTheme.colorScheme.surface)
-                .border(0.75.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(4.dp))
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Enable In-Game Virtual Keycaps", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                Text("Dispatches real Android KeyEvents & pointer actions inside the game window.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Enable In-Game Virtual Keycaps", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Sends real KeyEvent (SOURCE_KEYBOARD) inside MinecraftHostActivity.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = cfg.enabled, onCheckedChange = { vm.saveGameControls(latestCfg.copy(enabled = it)) })
             }
-            Switch(checked = cfg.enabled, onCheckedChange = { vm.saveGameControls(cfg.copy(enabled = it)) })
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(4.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .border(0.75.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(4.dp))
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Unbuffered Touchscreen Input", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                Text("Calls requestUnbufferedDispatch() for lower touch latency.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Unbuffered Touchscreen Input", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Calls requestUnbufferedDispatch() for lower touch latency.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = cfg.unbufferedTouchEnabled, onCheckedChange = { vm.saveGameControls(latestCfg.copy(unbufferedTouchEnabled = it)) })
             }
-            Switch(checked = cfg.unbufferedTouchEnabled, onCheckedChange = { vm.saveGameControls(cfg.copy(unbufferedTouchEnabled = it)) })
+            HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Input Debug Log (logcat)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Logs [CTRL_UI] -> [CTRL_DISPATCH] -> [CTRL_NATIVE] under tag BclCtrlInput.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = cfg.inputDebugLogEnabled, onCheckedChange = { vm.saveGameControls(latestCfg.copy(inputDebugLogEnabled = it)) })
+            }
         }
 
         // Presets + Add + JSON Import/Export
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            ClientButton("Add Button", icon = Icons.Rounded.Add, style = ClientButtonStyle.PRIMARY, onClick = { showAddDialog = true }, heightDp = 28)
-            ClientButton("PvP", style = ClientButtonStyle.SECONDARY, onClick = { vm.saveGameControls(GameControlsStore.presetPvp()) }, heightDp = 28)
-            ClientButton("Survival", style = ClientButtonStyle.SECONDARY, onClick = { vm.saveGameControls(GameControlsStore.presetSurvival()) }, heightDp = 28)
-            ClientButton("Mini Games", style = ClientButtonStyle.SECONDARY, onClick = { vm.saveGameControls(GameControlsStore.presetMiniGames()) }, heightDp = 28)
-            ClientButton("Minimal", style = ClientButtonStyle.SECONDARY, onClick = { vm.saveGameControls(GameControlsStore.presetMinimal()) }, heightDp = 28)
-            ClientButton("Export JSON", icon = Icons.Rounded.FileUpload, style = ClientButtonStyle.GHOST, onClick = { exportJsonLauncher.launch("corn_controls_layout.json") }, heightDp = 28)
-            ClientButton("Import JSON", icon = Icons.Rounded.FileDownload, style = ClientButtonStyle.GHOST, onClick = { importJsonLauncher.launch(arrayOf("application/json", "text/*")) }, heightDp = 28)
+            ClientButton("Add Button", icon = Icons.Rounded.Add, style = ClientButtonStyle.PRIMARY, onClick = { showAddDialog = true }, heightDp = 30)
+            ClientButton("PvP", style = ClientButtonStyle.SECONDARY, onClick = { vm.saveGameControls(GameControlsStore.presetPvp()) }, heightDp = 30)
+            ClientButton("Survival", style = ClientButtonStyle.SECONDARY, onClick = { vm.saveGameControls(GameControlsStore.presetSurvival()) }, heightDp = 30)
+            ClientButton("Mini Games", style = ClientButtonStyle.SECONDARY, onClick = { vm.saveGameControls(GameControlsStore.presetMiniGames()) }, heightDp = 30)
+            ClientButton("Minimal", style = ClientButtonStyle.SECONDARY, onClick = { vm.saveGameControls(GameControlsStore.presetMinimal()) }, heightDp = 30)
+            ClientButton("Export JSON", icon = Icons.Rounded.FileUpload, style = ClientButtonStyle.GHOST, onClick = { exportJsonLauncher.launch("corn_controls_layout.json") }, heightDp = 30)
+            ClientButton("Import JSON", icon = Icons.Rounded.FileDownload, style = ClientButtonStyle.GHOST, onClick = { importJsonLauncher.launch(arrayOf("application/json", "text/*")) }, heightDp = 30)
         }
         ioStatus?.let {
             Text(it, fontSize = 10.sp, color = accentColor)
         }
 
         // Drag preview canvas
-        ClientSectionHeader("LAYOUT CANVAS (DRAG ANYWHERE · ${cfg.buttons.size} BUTTONS)")
+        ClientSectionHeader("LAYOUT CANVAS (${cfg.buttons.size} / ${GameControlsStore.MAX_BUTTONS} BUTTONS)")
         val density = LocalDensity.current
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(200.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(Color(0xFF0B0D10))
-                .border(0.75.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(4.dp))
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color(0xFF0F1012))
+                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
         ) {
             val canvasW = with(density) { maxWidth.toPx() }
             val canvasH = with(density) { maxHeight.toPx() }
@@ -305,30 +318,34 @@ fun VirtualKeysScreen(
             }
         }
 
-        // Quick chip list to select hidden/locked buttons
-        Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        // Wrapped chip list so 10, 20, 40+ buttons remain directly visible and selectable
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
             cfg.buttons.forEach { btn ->
                 val isSel = selected?.id == btn.id
                 ClientButton(
                     text = (if (!btn.visible) "[H] " else "") + (if (btn.locked) "[L] " else "") + btn.label,
                     style = if (isSel) ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY,
                     onClick = { selectedId = btn.id },
-                    heightDp = 24
+                    heightDp = 26
                 )
             }
         }
 
         // Selected key inspector
         if (selected != null) {
-            HorizontalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outline)
+            HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(4.dp))
+                    .clip(RoundedCornerShape(10.dp))
                     .background(MaterialTheme.colorScheme.surface)
-                    .border(0.75.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(4.dp))
-                    .padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -344,14 +361,15 @@ fun VirtualKeysScreen(
                             Icon(if (selected.visible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff, "Toggle", modifier = Modifier.size(16.dp))
                         }
                         IconButton(onClick = { updateButton(selected.id) { it.copy(locked = !it.locked) } }, modifier = Modifier.size(28.dp)) {
-                            Icon(if (selected.locked) Icons.Rounded.Lock else Icons.Rounded.LockOpen, "Lock", tint = if (selected.locked) Color(0xFFD99A2B) else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                            Icon(if (selected.locked) Icons.Rounded.Lock else Icons.Rounded.LockOpen, "Lock", tint = if (selected.locked) Color(0xFFC9923B) else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                         }
                         IconButton(onClick = { duplicateButton(selected) }, modifier = Modifier.size(28.dp)) {
                             Icon(Icons.Rounded.ContentCopy, "Copy", modifier = Modifier.size(16.dp))
                         }
                         IconButton(
                             onClick = {
-                                vm.saveGameControls(cfg.copy(buttons = cfg.buttons.filterNot { it.id == selected.id }))
+                                val current = latestCfg
+                                vm.saveGameControls(current.copy(buttons = current.buttons.filterNot { it.id == selected.id }))
                                 selectedId = null
                             },
                             modifier = Modifier.size(28.dp)
@@ -565,17 +583,19 @@ fun VirtualKeysScreen(
             },
             confirmButton = {
                 Button(onClick = {
+                    val current = latestCfg
+                    val idx = current.buttons.size
                     val newBtn = VirtualKeyButton(
                         id = "k_${UUID.randomUUID().toString().take(6)}",
                         label = customLabel.ifBlank { picked.shortLabel },
                         keyCode = picked.keyCode,
-                        xFraction = 0.5f,
-                        yFraction = 0.5f,
+                        xFraction = (0.10f + (idx % 8) * 0.11f).coerceIn(0.04f, 0.92f),
+                        yFraction = (0.18f + ((idx / 8) % 6) * 0.13f).coerceIn(0.08f, 0.88f),
                         toggleMode = picked.defaultToggle,
                         behavior = if (picked.defaultToggle) KeyBehavior.TOGGLE else KeyBehavior.TAP,
                         isHideHudAction = picked.keyCode == android.view.KeyEvent.KEYCODE_F1
                     )
-                    vm.saveGameControls(cfg.copy(enabled = true, buttons = cfg.buttons + newBtn))
+                    vm.saveGameControls(current.copy(enabled = true, buttons = current.buttons + newBtn))
                     selectedId = newBtn.id
                     showAddDialog = false
                 }) { Text("Add") }

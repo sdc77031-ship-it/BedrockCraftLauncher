@@ -45,8 +45,10 @@ import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RangeSlider
@@ -719,12 +721,26 @@ fun HudEditorScreen(
             ClientButton("Dup", { vm.duplicateAppearanceProfile(savedActive.id) }, style = ClientButtonStyle.GHOST, heightDp = 26)
         }
         if (activeVideoCount >= 2) {
-            Text(
-                "⚠ $activeVideoCount active video widgets — multiple simultaneous decoders may increase RAM/battery usage on mobile.",
-                fontSize = 9.5.sp,
-                color = Color(0xFFD99A2B),
-                modifier = Modifier.fillMaxWidth().background(Color(0x22D99A2B)).padding(horizontal = 8.dp, vertical = 3.dp)
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0x22C9923B))
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    Icons.Rounded.Warning,
+                    contentDescription = null,
+                    tint = Color(0xFFC9923B),
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    "$activeVideoCount active video widgets — multiple simultaneous decoders may increase RAM/battery usage on mobile.",
+                    fontSize = 10.sp,
+                    color = Color(0xFFC9923B)
+                )
+            }
         }
         HorizontalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outline)
 

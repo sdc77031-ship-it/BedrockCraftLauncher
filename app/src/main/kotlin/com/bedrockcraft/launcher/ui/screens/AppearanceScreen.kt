@@ -331,7 +331,7 @@ fun AppearanceScreen(
         }
     }
 
-    var accentHex by remember { mutableStateOf("#1F9D55") }
+    var accentHex by remember { mutableStateOf("#D49B35") }
     var secondHex by remember { mutableStateOf("#2D8482") }
     var bgHex by remember { mutableStateOf("#0F1013") }
     var surfaceHex by remember { mutableStateOf("#15171C") }

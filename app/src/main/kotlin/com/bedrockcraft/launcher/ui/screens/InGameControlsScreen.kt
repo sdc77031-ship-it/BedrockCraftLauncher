@@ -156,9 +156,10 @@ fun InGameControlsScreen(
         // Start / Stop Overlay Banner
         Card(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            shape = RoundedCornerShape(4.dp),
+            shape = RoundedCornerShape(10.dp),
+            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(0.75.dp, if (overlayRunning) BedrockColors.EmeraldBright else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+            border = BorderStroke(1.dp, if (overlayRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -167,13 +168,13 @@ fun InGameControlsScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        if (overlayRunning) "Overlay Active over Apps" else "Floating In-Game Menu",
+                        if (overlayRunning) "HUD / Voice Overlay Active" else "Floating HUD / Voice Overlay",
                         style = MaterialTheme.typography.titleSmall,
-                        color = if (overlayRunning) BedrockColors.EmeraldBright else MaterialTheme.colorScheme.onSurface
+                        color = if (overlayRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        if (perms.overlayGranted) "Uses Android SYSTEM_ALERT_WINDOW (no hidden APIs)."
-                        else "Overlay permission required to display over Minecraft.",
+                        if (perms.overlayGranted) "SYSTEM_ALERT_WINDOW only: HUD/Voice/CPS. Cannot inject keys into Minecraft — use Virtual Keys inside the game window."
+                        else "Overlay permission required for floating HUD/Voice. Real game buttons run inside MinecraftHostActivity without this permission.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

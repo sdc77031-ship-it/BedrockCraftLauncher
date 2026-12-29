@@ -75,4 +75,29 @@ class GameControlsStoreTest {
         assertTrue(GameControlsStore.searchKeys("F5").isNotEmpty())
         assertTrue(GameControlsStore.searchKeys("Caps").isNotEmpty())
     }
+
+    @Test
+    fun supportsSixtyPlusButtonsWithoutTruncation() {
+        val sixty = (1..60).map { idx ->
+            VirtualKeyButton(
+                id = "btn_$idx",
+                label = "K$idx",
+                keyCode = KeyEvent.KEYCODE_A + (idx % 26),
+                xFraction = (idx % 10) * 0.09f,
+                yFraction = (idx / 10) * 0.14f,
+                behavior = KeyBehavior.HOLD
+            )
+        }
+        val cfg = GameControlsConfig(
+            enabled = true,
+            inputDebugLogEnabled = true,
+            buttons = sixty
+        )
+        val decoded = GameControlsStore.decodeJson(GameControlsStore.encodeJson(cfg))
+        assertEquals(60, decoded.buttons.size)
+        assertEquals("btn_60", decoded.buttons.last().id)
+        assertEquals("K60", decoded.buttons.last().label)
+        assertTrue(decoded.inputDebugLogEnabled)
+        assertTrue(GameControlsStore.MAX_BUTTONS >= 100)
+    }
 }

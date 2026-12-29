@@ -670,12 +670,17 @@ public class MainActivity extends GameActivity implements View.OnKeyListener, Fi
         return true;
     }
 
+    protected void onNativeKeyHandled(@NonNull KeyEvent event, boolean handled) {
+    }
+
     @Override
     public boolean dispatchKeyEvent(@NonNull KeyEvent event) {
         if (handleActiveTextInputBackKey(event)) {
             return true;
         }
-        if (nativeKeyHandler(event.getKeyCode(), event.getAction(), event.getSource())) {
+        boolean handled = nativeKeyHandler(event.getKeyCode(), event.getAction(), event.getSource());
+        onNativeKeyHandled(event, handled);
+        if (handled) {
             return true;
         }
         return super.dispatchKeyEvent(event);

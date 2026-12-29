@@ -145,6 +145,7 @@ data class GameControlsConfig(
     val enabled: Boolean = false,
     val editModeLocked: Boolean = true,
     val unbufferedTouchEnabled: Boolean = false,
+    val inputDebugLogEnabled: Boolean = false,
     val buttons: List<VirtualKeyButton> = emptyList(),
     val updatedAt: Long = System.currentTimeMillis()
 )

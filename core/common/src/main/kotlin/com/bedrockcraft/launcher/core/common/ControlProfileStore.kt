@@ -204,7 +204,7 @@ object ControlProfileStore {
         val parsed = gson.fromJson(raw, ControlProfile::class.java)
             ?: throw IllegalArgumentException("Invalid control profile JSON")
         require(parsed.name.isNotBlank()) { "Profile name is required" }
-        val safeButtons = parsed.buttons.take(24).map { b ->
+        val safeButtons = parsed.buttons.take(GameControlsStore.MAX_BUTTONS).map { b ->
             b.copy(
                 id = b.id.ifBlank { UUID.randomUUID().toString() },
                 label = b.label.take(16).ifBlank { "BTN" },
@@ -215,7 +215,7 @@ object ControlProfileStore {
                 opacity = b.opacity.coerceIn(0.15f, 1f)
             )
         }
-        val safeHud = parsed.hudElements.take(16).map { h ->
+        val safeHud = parsed.hudElements.take(64).map { h ->
             h.copy(
                 id = h.id.ifBlank { UUID.randomUUID().toString() },
                 label = h.label.take(16),

@@ -106,24 +106,30 @@ class InGameMenuLayer(
         private const val AUTHOR_TG_NAME = "Рюсэй Канэко"
         private const val AUTHOR_TG_USERNAME = "@SeamedCorn17140"
 
-        // Neutral Minecraft Bedrock / LeviLauncher-inspired palette
+        private const val CTRL_LOG_TAG = "BclCtrlInput"
+        private const val TAP_HOLD_MS = 45L
+
+        // Flat dark neutral palette (zero neon, zero glow, single restrained accent #D49B35)
         private const val COLOR_BACKDROP = 0x5A000000.toInt()
-        private const val COLOR_PANEL_BG = 0xF219191C.toInt()
-        private const val COLOR_HEADER_BG = 0xFF131316.toInt()
-        private const val COLOR_SIDEBAR_BG = 0xFF151518.toInt()
-        private const val COLOR_SURFACE_BTN = 0xFF27272D.toInt()
-        private const val COLOR_SURFACE_ACTIVE = 0xFF25252B.toInt()
-        private const val COLOR_DIVIDER = 0xFF2B2B32.toInt()
-        private const val COLOR_BORDER = 0xFF3E3E47.toInt()
-        private const val COLOR_BORDER_STRONG = 0xFF565662.toInt()
-        private const val COLOR_TEXT_MAIN = 0xFFF2F2F4.toInt()
-        private const val COLOR_TEXT_SUB = 0xFFA6A6B0.toInt()
-        private const val COLOR_TEXT_DIM = 0xFF767682.toInt()
-        private const val COLOR_MC_GREEN = 0xFF3C8527.toInt()
-        private const val COLOR_MC_GREEN_LIGHT = 0xFF57A640.toInt()
-        private const val COLOR_AMBER = 0xFFD99A2B.toInt()
-        private const val COLOR_DANGER = 0xFFCE5959.toInt()
-        private const val COLOR_FAB_BG = 0xD818181C.toInt()
+        private const val COLOR_PANEL_BG = 0xF517191C.toInt()
+        private const val COLOR_HEADER_BG = 0xFF0F1012.toInt()
+        private const val COLOR_SIDEBAR_BG = 0xFF0F1012.toInt()
+        private const val COLOR_SURFACE_BTN = 0xFF202328.toInt()
+        private const val COLOR_SURFACE_ACTIVE = 0xFF202328.toInt()
+        private const val COLOR_DIVIDER = 0xFF24272D.toInt()
+        private const val COLOR_BORDER = 0xFF2C3037.toInt()
+        private const val COLOR_BORDER_STRONG = 0xFF2C3037.toInt()
+        private const val COLOR_TEXT_MAIN = 0xFFE8EAED.toInt()
+        private const val COLOR_TEXT_SUB = 0xFF9AA0A6.toInt()
+        private const val COLOR_TEXT_DIM = 0xFF6E747E.toInt()
+        private const val COLOR_ACCENT = 0xFFD49B35.toInt()
+        private const val COLOR_ACCENT_TEXT = 0xFF12100A.toInt()
+        private const val COLOR_MC_GREEN = 0xFFD49B35.toInt()
+        private const val COLOR_MC_GREEN_LIGHT = 0xFFD49B35.toInt()
+        private const val COLOR_SUCCESS = 0xFF4FA36B.toInt()
+        private const val COLOR_AMBER = 0xFFC9923B.toInt()
+        private const val COLOR_DANGER = 0xFFC95B5B.toInt()
+        private const val COLOR_FAB_BG = 0xE617191C.toInt()
     }
 
     private enum class MenuTab {
@@ -227,9 +233,14 @@ class InGameMenuLayer(
     private var keysEditMode: Boolean = false
     private var hudEditMode: Boolean = false
 
-    // Real key state tracking (prevents stuck keys on pause/detach/menu open)
+    // Real key state tracking (prevents stuck keys on pause/detach/menu open/focus loss)
+    val isInputDebugLogEnabled: Boolean
+        get() = controlsConfig.inputDebugLogEnabled
     private val toggledKeys = mutableSetOf<String>() // button IDs latched in TOGGLE mode
     private val heldKeyCodes = mutableMapOf<String, List<Int>>() // button ID -> dispatched DOWN keyCodes
+    private val activeKeyCounts = mutableMapOf<Int, Int>() // keyCode -> concurrent hold count (for metaState + anti-stuck)
+    private val keyDownTimes = mutableMapOf<Int, Long>() // keyCode -> original ACTION_DOWN uptimeMillis
+    private val pendingTapReleases = mutableSetOf<Runnable>()
     private val repeatRunnables = mutableMapOf<String, Runnable>()
     private val drawerOpenGroups = mutableSetOf<String>() // expanded drawer groupIds
 
@@ -391,6 +402,12 @@ class InGameMenuLayer(
         activePlayers.forEach { entry -> runCatching { if (entry.player.isPlaying) entry.player.pause() } }
     }
 
+    fun onWindowFocusChanged(hasFocus: Boolean) {
+        if (!hasFocus) {
+            releaseAllActiveKeys()
+        }
+    }
+
     fun closePanel(): Boolean {
         if (!isPanelOpen) return false
         isPanelOpen = false
@@ -472,10 +489,18 @@ class InGameMenuLayer(
     private fun releaseAllActiveKeys() {
         repeatRunnables.values.forEach { handler.removeCallbacks(it) }
         repeatRunnables.clear()
-        heldKeyCodes.values.forEach { codes ->
-            codes.asReversed().forEach { dispatchVirtualKey(it, KeyEvent.ACTION_UP) }
-        }
+        val pendingCopy = pendingTapReleases.toList()
+        pendingTapReleases.clear()
+        pendingCopy.forEach { handler.removeCallbacks(it) }
+        val toRelease = LinkedHashSet<Int>()
+        heldKeyCodes.values.forEach { codes -> toRelease.addAll(codes.asReversed()) }
+        toRelease.addAll(activeKeyCounts.keys)
         heldKeyCodes.clear()
+        activeKeyCounts.clear()
+        toRelease.forEach { code ->
+            dispatchVirtualInput(code, KeyEvent.ACTION_UP, fromUi = "releaseAll")
+        }
+        keyDownTimes.clear()
         if (toggledKeys.isNotEmpty()) {
             val layer = keysLayer
             toggledKeys.clear()
@@ -565,6 +590,7 @@ class InGameMenuLayer(
             )
             isClickable = false
             isFocusable = false
+            isMotionEventSplittingEnabled = true
         }
 
         val fab = MenuFabView(activity).apply {
@@ -619,8 +645,8 @@ class InGameMenuLayer(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             visibility = View.GONE
-            background = rectDrawable(0xEE18181C.toInt(), COLOR_AMBER, 1f, 2f)
-            setPadding(dp(10), dp(5), dp(6), dp(5))
+            background = rectDrawable(COLOR_PANEL_BG, COLOR_AMBER, 1f, 10f)
+            setPadding(dp(12), dp(6), dp(8), dp(6))
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -678,7 +704,7 @@ class InGameMenuLayer(
     private fun buildPanelShell(): LinearLayout {
         val shell = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            background = rectDrawable(COLOR_PANEL_BG, COLOR_BORDER, 1f, 2f)
+            background = rectDrawable(COLOR_PANEL_BG, COLOR_BORDER, 1f, 10f)
             isClickable = true
             isFocusable = true
         }
@@ -687,14 +713,10 @@ class InGameMenuLayer(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(COLOR_HEADER_BG)
-            setPadding(dp(12), 0, dp(6), 0)
+            setPadding(dp(12), 0, dp(8), 0)
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(36))
         }
 
-        val accentMark = View(activity).apply {
-            background = rectDrawable(COLOR_MC_GREEN, COLOR_MC_GREEN_LIGHT, 1f, 1f)
-            layoutParams = LinearLayout.LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(8) }
-        }
         val brandText = TextView(activity).apply {
             text = "Кукурузный Лаунчер"
             setTextColor(COLOR_TEXT_MAIN)
@@ -728,7 +750,6 @@ class InGameMenuLayer(
                 closePanel()
             }
         }
-        topBar.addView(accentMark)
         topBar.addView(brandText)
         topBar.addView(sep)
         topBar.addView(versionText)
@@ -1071,6 +1092,17 @@ class InGameMenuLayer(
             renderPanel()
         }
 
+        addToggleRow(
+            col,
+            tr("Лог ввода (logcat)", "Input debug log"),
+            tr("Тег BclCtrlInput: CTRL_UI -> DISPATCH -> NATIVE", "Tag BclCtrlInput: CTRL_UI -> DISPATCH -> NATIVE"),
+            controlsConfig.inputDebugLogEnabled
+        ) {
+            controlsConfig = GameControlsStore.save(activity.applicationContext, controlsConfig.copy(inputDebugLogEnabled = !controlsConfig.inputDebugLogEnabled))
+            AppearanceStore.syncControlsToActiveProfile(activity.applicationContext, controlsConfig)
+            renderPanel()
+        }
+
         addNavRow(col, tr("Пресеты раскладки", "Layout presets"), "${controlsConfig.buttons.size}") {
             detailPage = DetailPage.KeyPresets
             renderPanel()
@@ -1081,13 +1113,38 @@ class InGameMenuLayer(
             detailPage = DetailPage.KeyList
             renderPanel()
         }
+
+        addActionRow(
+            col,
+            title = tr("Добавить кнопку (Space)", "Quick-add button (Space)"),
+            subtitle = tr("Текущее кол-во: ${controlsConfig.buttons.size} (без лимита 9; тех. порог ${GameControlsStore.MAX_BUTTONS})", "Current: ${controlsConfig.buttons.size} (safety cap ${GameControlsStore.MAX_BUTTONS})"),
+            enabled = controlsConfig.buttons.size < GameControlsStore.MAX_BUTTONS
+        ) {
+            val idx = controlsConfig.buttons.size + 1
+            val newBtn = VirtualKeyButton(
+                id = "k_quick_${SystemClock.uptimeMillis()}_$idx",
+                label = "K$idx",
+                keyCode = KeyEvent.KEYCODE_SPACE,
+                xFraction = (0.15f + (idx % 6) * 0.12f).coerceIn(0.05f, 0.92f),
+                yFraction = (0.20f + ((idx / 6) % 5) * 0.14f).coerceIn(0.10f, 0.88f),
+                behavior = KeyBehavior.HOLD
+            )
+            controlsConfig = GameControlsStore.save(
+                activity.applicationContext,
+                controlsConfig.copy(enabled = true, buttons = controlsConfig.buttons + newBtn)
+            )
+            AppearanceStore.syncControlsToActiveProfile(activity.applicationContext, controlsConfig)
+            rebuildVirtualKeys()
+            detailPage = DetailPage.KeySettings(newBtn.id)
+            renderPanel()
+        }
     }
 
     private fun buildKeyPresetsDetail(col: LinearLayout) {
         addBackHeader(col, tr("Пресеты раскладки", "Layout presets"))
         val presets = listOf(
             Triple("Minimal", "Q, F5, HUD", GameControlsStore.presetMinimal()),
-            Triple("PvP", tr("9 кнопок · Sprint/Sneak · Unbuffered", "9 keys · Sprint/Sneak · Unbuffered"), GameControlsStore.presetPvp()),
+            Triple("PvP", tr("Q, F5, Sprint, Sneak, 1-3, Tab, HUD · Unbuffered", "Q, F5, Sprint, Sneak, 1-3, Tab, HUD · Unbuffered"), GameControlsStore.presetPvp()),
             Triple("Survival", "Q, F5, T, HUD, ESC", GameControlsStore.presetSurvival()),
             Triple("Mini Games", "Space, Sprint, Tab, F5, Q", GameControlsStore.presetMiniGames())
         )
@@ -1104,10 +1161,33 @@ class InGameMenuLayer(
     }
 
     private fun buildKeyListDetail(col: LinearLayout) {
-        addBackHeader(col, tr("Список кнопок", "Buttons list"))
+        addBackHeader(col, tr("Список кнопок (${controlsConfig.buttons.size})", "Buttons list (${controlsConfig.buttons.size})"))
         if (controlsConfig.buttons.isEmpty()) {
-            addNoteRow(col, tr("Кнопки не добавлены. Добавьте их в редакторе лаунчера.", "No buttons added. Add them in the launcher editor."))
-            return
+            addNoteRow(col, tr("Кнопки не добавлены. Добавьте их здесь или в редакторе лаунчера.", "No buttons added. Add them here or in the launcher editor."))
+        }
+        addActionRow(
+            col,
+            title = tr("+ Добавить кнопку (W)", "+ Add button (W)"),
+            subtitle = tr("Лимит безопасности: ${GameControlsStore.MAX_BUTTONS}", "Safety cap: ${GameControlsStore.MAX_BUTTONS}"),
+            enabled = controlsConfig.buttons.size < GameControlsStore.MAX_BUTTONS
+        ) {
+            val idx = controlsConfig.buttons.size + 1
+            val newBtn = VirtualKeyButton(
+                id = "k_list_${SystemClock.uptimeMillis()}_$idx",
+                label = "B$idx",
+                keyCode = KeyEvent.KEYCODE_W,
+                xFraction = (0.12f + (idx % 7) * 0.11f).coerceIn(0.05f, 0.92f),
+                yFraction = (0.20f + ((idx / 7) % 5) * 0.14f).coerceIn(0.10f, 0.88f),
+                behavior = KeyBehavior.HOLD
+            )
+            controlsConfig = GameControlsStore.save(
+                activity.applicationContext,
+                controlsConfig.copy(enabled = true, buttons = controlsConfig.buttons + newBtn)
+            )
+            AppearanceStore.syncControlsToActiveProfile(activity.applicationContext, controlsConfig)
+            rebuildVirtualKeys()
+            detailPage = DetailPage.KeySettings(newBtn.id)
+            renderPanel()
         }
         for (btn in controlsConfig.buttons) {
             addRowContainer(col, onClick = {
@@ -1680,24 +1760,24 @@ class InGameMenuLayer(
 
     private fun makeToggleSwitch(checked: Boolean, onToggle: () -> Unit): TextView = TextView(activity).apply {
         text = if (checked) "ON" else "OFF"; gravity = Gravity.CENTER
-        setTextColor(if (checked) COLOR_TEXT_MAIN else COLOR_TEXT_SUB); setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+        setTextColor(if (checked) COLOR_ACCENT_TEXT else COLOR_TEXT_SUB); setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
         typeface = Typeface.DEFAULT_BOLD; isSingleLine = true
-        background = rectDrawable(if (checked) COLOR_MC_GREEN else COLOR_SURFACE_BTN, if (checked) COLOR_MC_GREEN_LIGHT else COLOR_BORDER_STRONG, 1f, 2f)
+        background = rectDrawable(if (checked) COLOR_ACCENT else COLOR_SURFACE_BTN, if (checked) COLOR_ACCENT else COLOR_BORDER, 1f, 8f)
         setOnClickListener { performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); onToggle() }
     }
 
     private fun makeStatusTag(label: String, active: Boolean): TextView = TextView(activity).apply {
-        text = label; gravity = Gravity.CENTER; setTextColor(if (active) COLOR_TEXT_MAIN else COLOR_TEXT_SUB)
+        text = label; gravity = Gravity.CENTER; setTextColor(if (active) COLOR_ACCENT_TEXT else COLOR_TEXT_SUB)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f); typeface = Typeface.DEFAULT_BOLD; isSingleLine = true
-        setPadding(dp(7), dp(3), dp(7), dp(3))
-        background = rectDrawable(if (active) COLOR_MC_GREEN else COLOR_SURFACE_BTN, if (active) COLOR_MC_GREEN_LIGHT else COLOR_BORDER, 1f, 2f)
+        setPadding(dp(8), dp(3), dp(8), dp(3))
+        background = rectDrawable(if (active) COLOR_ACCENT else COLOR_SURFACE_BTN, if (active) COLOR_ACCENT else COLOR_BORDER, 1f, 6f)
     }
 
     private fun makeFlatButton(label: String, primary: Boolean = false, onClick: () -> Unit): TextView = TextView(activity).apply {
-        text = label; gravity = Gravity.CENTER; setTextColor(COLOR_TEXT_MAIN)
+        text = label; gravity = Gravity.CENTER; setTextColor(if (primary) COLOR_ACCENT_TEXT else COLOR_TEXT_MAIN)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f); typeface = Typeface.DEFAULT_BOLD
         isSingleLine = true; ellipsize = TextUtils.TruncateAt.END
-        background = rectDrawable(if (primary) COLOR_MC_GREEN else COLOR_SURFACE_BTN, if (primary) COLOR_MC_GREEN_LIGHT else COLOR_BORDER_STRONG, 1f, 2f)
+        background = rectDrawable(if (primary) COLOR_ACCENT else COLOR_SURFACE_BTN, if (primary) COLOR_ACCENT else COLOR_BORDER, 1f, 8f)
         setOnClickListener { performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); onClick() }
     }
 
@@ -1709,7 +1789,7 @@ class InGameMenuLayer(
         setBackgroundColor(color); layoutParams = LinearLayout.LayoutParams(1, LinearLayout.LayoutParams.MATCH_PARENT)
     }
 
-    private fun rectDrawable(fillColor: Int, strokeColor: Int = Color.TRANSPARENT, strokeWidthDp: Float = 0f, radiusDp: Float = 2f): GradientDrawable =
+    private fun rectDrawable(fillColor: Int, strokeColor: Int = Color.TRANSPARENT, strokeWidthDp: Float = 0f, radiusDp: Float = 8f): GradientDrawable =
         GradientDrawable().apply {
             setColor(fillColor)
             cornerRadius = radiusDp * density
@@ -1968,31 +2048,37 @@ class InGameMenuLayer(
                             hudLayer?.visibility = if (nowVisible) View.VISIBLE else View.GONE
                             if (!nowVisible) activePlayers.forEach { runCatching { if (it.player.isPlaying) it.player.pause() } }
                             else resumeVisibleVideos()
-                            codes.forEach { dispatchVirtualInput(it, KeyEvent.ACTION_DOWN) }
-                            codes.asReversed().forEach { dispatchVirtualInput(it, KeyEvent.ACTION_UP) }
+                            sendTimedTap(codes, origin = "btn:${currentCfg.label}", onReleased = null)
                         } else if (currentCfg.macroSequence.isNotEmpty()) {
                             v.background = keycapDrawable(currentCfg, true)
-                            playMacroSequence(currentCfg.macroSequence)
+                            playMacroSequence(currentCfg.macroSequence) {
+                                if (isAttached) v.background = keycapDrawable(currentCfg, false)
+                            }
                         } else when (behavior) {
                             KeyBehavior.TAP -> {
                                 v.background = keycapDrawable(currentCfg, true)
-                                codes.forEach { dispatchVirtualInput(it, KeyEvent.ACTION_DOWN) }
-                                codes.asReversed().forEach { dispatchVirtualInput(it, KeyEvent.ACTION_UP) }
+                                logCtrlUi("TAP down btn=${currentCfg.label} codes=$codes")
+                                sendTimedTap(codes, origin = "btn:${currentCfg.label}") {
+                                    if (isAttached) v.background = keycapDrawable(currentCfg, false)
+                                }
                             }
                             KeyBehavior.HOLD -> {
                                 v.background = keycapDrawable(currentCfg, true)
+                                logCtrlUi("HOLD down btn=${currentCfg.label} codes=$codes")
                                 heldKeyCodes[currentCfg.id] = codes
-                                codes.forEach { dispatchVirtualInput(it, KeyEvent.ACTION_DOWN) }
+                                codes.forEach { dispatchVirtualInput(it, KeyEvent.ACTION_DOWN, fromUi = "btn:${currentCfg.label}") }
                             }
                             KeyBehavior.TOGGLE -> {
                                 val nowOn = if (toggledKeys.contains(currentCfg.id)) {
                                     toggledKeys.remove(currentCfg.id)
-                                    heldKeyCodes.remove(currentCfg.id)?.asReversed()?.forEach { dispatchVirtualInput(it, KeyEvent.ACTION_UP) }
+                                    logCtrlUi("TOGGLE off btn=${currentCfg.label} codes=$codes")
+                                    heldKeyCodes.remove(currentCfg.id)?.asReversed()?.forEach { dispatchVirtualInput(it, KeyEvent.ACTION_UP, fromUi = "btn:${currentCfg.label}") }
                                     false
                                 } else {
                                     toggledKeys.add(currentCfg.id)
+                                    logCtrlUi("TOGGLE on btn=${currentCfg.label} codes=$codes")
                                     heldKeyCodes[currentCfg.id] = codes
-                                    codes.forEach { dispatchVirtualInput(it, KeyEvent.ACTION_DOWN) }
+                                    codes.forEach { dispatchVirtualInput(it, KeyEvent.ACTION_DOWN, fromUi = "btn:${currentCfg.label}") }
                                     true
                                 }
                                 v.background = keycapDrawable(currentCfg, nowOn)
@@ -2001,14 +2087,14 @@ class InGameMenuLayer(
                                 v.background = keycapDrawable(currentCfg, true)
                                 stopRepeat(currentCfg.id)
                                 val interval = currentCfg.repeatIntervalMs.coerceIn(30, 1000).toLong()
+                                val pulseMs = (interval - 10L).coerceIn(20L, TAP_HOLD_MS)
                                 val r = object : Runnable {
                                     override fun run() {
                                         if (!isAttached || isPanelOpen) {
                                             stopRepeat(currentCfg.id)
                                             return
                                         }
-                                        codes.forEach { dispatchVirtualInput(it, KeyEvent.ACTION_DOWN) }
-                                        codes.asReversed().forEach { dispatchVirtualInput(it, KeyEvent.ACTION_UP) }
+                                        sendTimedTap(codes, holdMs = pulseMs, origin = "repeat:${currentCfg.label}", onReleased = null)
                                         handler.postDelayed(this, interval)
                                     }
                                 }
@@ -2022,7 +2108,8 @@ class InGameMenuLayer(
                         if (currentCfg.passThrough && hypot(event.rawX - dragStartX, event.rawY - dragStartY) > touchSlopPx) {
                             // Release held state cleanly and let underlying game surface receive drag/camera look
                             if (behavior == KeyBehavior.HOLD) {
-                                heldKeyCodes.remove(currentCfg.id)?.asReversed()?.forEach { dispatchVirtualInput(it, KeyEvent.ACTION_UP) }
+                                logCtrlUi("PASS_THROUGH release btn=${currentCfg.label}")
+                                heldKeyCodes.remove(currentCfg.id)?.asReversed()?.forEach { dispatchVirtualInput(it, KeyEvent.ACTION_UP, fromUi = "passThrough:${currentCfg.label}") }
                                 v.background = keycapDrawable(currentCfg, false)
                             }
                             false
@@ -2038,12 +2125,16 @@ class InGameMenuLayer(
                         activePointerId = MotionEvent.INVALID_POINTER_ID
                         if (!currentCfg.isHideHudAction && !currentCfg.isDrawerToggle) {
                             when (behavior) {
-                                KeyBehavior.TAP -> v.background = keycapDrawable(currentCfg, false)
+                                KeyBehavior.TAP -> {
+                                    // Timed release runnable sends real ACTION_UP after TAP_HOLD_MS so Bedrock never drops 0ms taps
+                                }
                                 KeyBehavior.HOLD -> {
+                                    logCtrlUi("HOLD up btn=${currentCfg.label} act=$action")
                                     v.background = keycapDrawable(currentCfg, false)
-                                    heldKeyCodes.remove(currentCfg.id)?.asReversed()?.forEach { dispatchVirtualInput(it, KeyEvent.ACTION_UP) }
+                                    heldKeyCodes.remove(currentCfg.id)?.asReversed()?.forEach { dispatchVirtualInput(it, KeyEvent.ACTION_UP, fromUi = "btn:${currentCfg.label}") }
                                 }
                                 KeyBehavior.REPEAT -> {
+                                    logCtrlUi("REPEAT stop btn=${currentCfg.label}")
                                     v.background = keycapDrawable(currentCfg, false)
                                     stopRepeat(currentCfg.id)
                                 }
@@ -2063,47 +2154,65 @@ class InGameMenuLayer(
         repeatRunnables.remove(buttonId)?.let { handler.removeCallbacks(it) }
     }
 
-    private fun playMacroSequence(sequence: List<Int>) {
+    private fun sendTimedTap(codes: List<Int>, holdMs: Long = TAP_HOLD_MS, origin: String, onReleased: (() -> Unit)?) {
+        codes.forEach { dispatchVirtualInput(it, KeyEvent.ACTION_DOWN, fromUi = origin) }
+        lateinit var releaseTask: Runnable
+        releaseTask = Runnable {
+            pendingTapReleases.remove(releaseTask)
+            codes.asReversed().forEach { dispatchVirtualInput(it, KeyEvent.ACTION_UP, fromUi = origin) }
+            onReleased?.invoke()
+        }
+        pendingTapReleases.add(releaseTask)
+        handler.postDelayed(releaseTask, holdMs)
+    }
+
+    private fun playMacroSequence(sequence: List<Int>, onComplete: (() -> Unit)? = null) {
+        if (sequence.isEmpty()) {
+            onComplete?.invoke()
+            return
+        }
+        val stepGapMs = 65L
         sequence.forEachIndexed { idx, code ->
-            val delay = idx * 45L
+            val delay = idx * stepGapMs
             handler.postDelayed({
                 if (isAttached && !isPanelOpen) {
-                    dispatchVirtualInput(code, KeyEvent.ACTION_DOWN)
-                    handler.postDelayed({ dispatchVirtualInput(code, KeyEvent.ACTION_UP) }, 20L)
+                    sendTimedTap(listOf(code), holdMs = TAP_HOLD_MS, origin = "macro#$idx") {
+                        if (idx == sequence.lastIndex) onComplete?.invoke()
+                    }
+                } else if (idx == sequence.lastIndex) {
+                    onComplete?.invoke()
                 }
             }, delay)
         }
     }
 
     private fun shortIconGlyph(name: String): String = when (name) {
-        "arrow_up", "jump" -> "▲"
-        "arrow_down", "sneak" -> "▼"
-        "arrow_left" -> "◀"
-        "arrow_right", "sprint" -> "▶"
-        "drop" -> "↓"
-        "eye" -> "◉"
-        "hud" -> "▣"
-        "chat" -> "≡"
-        "bag" -> "▦"
-        "sword" -> "✕"
-        "pause" -> "❚❚"
-        "star" -> "★"
+        "arrow_up", "jump" -> "UP"
+        "arrow_down", "sneak" -> "DN"
+        "arrow_left" -> "LT"
+        "arrow_right", "sprint" -> "RT"
+        "drop" -> "Q"
+        "eye" -> "CAM"
+        "hud" -> "HUD"
+        "chat" -> "TXT"
+        "bag" -> "INV"
+        "sword" -> "ATK"
+        "pause" -> "II"
+        "star" -> "*"
         else -> ""
     }
 
     private fun keycapDrawable(btn: VirtualKeyButton, active: Boolean): GradientDrawable = rectDrawable(
-        fillColor = if (active) 0xD99E731E.toInt() else parseColorWithAlpha(btn.bgColorHex, 0xFF14161A.toInt(), 0.78f),
+        fillColor = if (active) 0xE6D49B35.toInt() else parseColorWithAlpha(btn.bgColorHex, 0xFF17191C.toInt(), 0.84f),
         strokeColor = when {
             keysEditMode && btn.locked -> COLOR_DANGER
             keysEditMode -> COLOR_AMBER
-            active -> COLOR_CORN_AMBER_LIGHT()
-            else -> parseColorSafe(btn.borderColorHex, 0x886E7582.toInt())
+            active -> COLOR_ACCENT
+            else -> parseColorSafe(btn.borderColorHex, COLOR_BORDER)
         },
-        strokeWidthDp = btn.borderWidthDp.coerceIn(0f, 4f).let { if (keysEditMode) maxOf(it, 1f) else it },
-        radiusDp = btn.cornerRadiusDp.toFloat().coerceIn(0f, 30f)
+        strokeWidthDp = btn.borderWidthDp.coerceIn(0f, 3f).let { if (keysEditMode) maxOf(it, 1f) else it },
+        radiusDp = btn.cornerRadiusDp.toFloat().coerceIn(0f, 12f)
     )
-
-    private fun COLOR_CORN_AMBER_LIGHT(): Int = COLOR_AMBER
 
     private fun layoutVirtualKeys() {
         val layer = keysLayer ?: return
@@ -2122,51 +2231,100 @@ class InGameMenuLayer(
         }
     }
 
-    private fun dispatchVirtualInput(keyCode: Int, action: Int) {
-        if (GameControlsStore.isMouseCode(keyCode)) {
-            dispatchVirtualMouse(keyCode, action)
-        } else {
-            dispatchVirtualKey(keyCode, action)
+    private fun currentMetaState(): Int {
+        var meta = 0
+        if ((activeKeyCounts[KeyEvent.KEYCODE_SHIFT_LEFT] ?: 0) > 0) meta = meta or KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
+        if ((activeKeyCounts[KeyEvent.KEYCODE_SHIFT_RIGHT] ?: 0) > 0) meta = meta or KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_RIGHT_ON
+        if ((activeKeyCounts[KeyEvent.KEYCODE_CTRL_LEFT] ?: 0) > 0) meta = meta or KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
+        if ((activeKeyCounts[KeyEvent.KEYCODE_CTRL_RIGHT] ?: 0) > 0) meta = meta or KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_RIGHT_ON
+        if ((activeKeyCounts[KeyEvent.KEYCODE_ALT_LEFT] ?: 0) > 0) meta = meta or KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON
+        if ((activeKeyCounts[KeyEvent.KEYCODE_ALT_RIGHT] ?: 0) > 0) meta = meta or KeyEvent.META_ALT_ON or KeyEvent.META_ALT_RIGHT_ON
+        if ((activeKeyCounts[KeyEvent.KEYCODE_META_LEFT] ?: 0) > 0) meta = meta or KeyEvent.META_META_ON or KeyEvent.META_META_LEFT_ON
+        if ((activeKeyCounts[KeyEvent.KEYCODE_META_RIGHT] ?: 0) > 0) meta = meta or KeyEvent.META_META_ON or KeyEvent.META_META_RIGHT_ON
+        if ((activeKeyCounts[KeyEvent.KEYCODE_CAPS_LOCK] ?: 0) > 0) meta = meta or KeyEvent.META_CAPS_LOCK_ON
+        return meta
+    }
+
+    private fun logCtrlUi(msg: String) {
+        if (controlsConfig.inputDebugLogEnabled) {
+            Log.i(CTRL_LOG_TAG, "[CTRL_UI] $msg")
         }
     }
 
-    private fun dispatchVirtualMouse(mouseCode: Int, keyAction: Int) {
+    private fun dispatchVirtualInput(keyCode: Int, action: Int, fromUi: String = "direct") {
         val now = SystemClock.uptimeMillis()
-        val cx = (rootLayer?.width ?: 1280) / 2f
-        val cy = (rootLayer?.height ?: 720) / 2f
+        val downTime = if (action == KeyEvent.ACTION_DOWN) {
+            val prev = activeKeyCounts[keyCode] ?: 0
+            activeKeyCounts[keyCode] = prev + 1
+            keyDownTimes.getOrPut(keyCode) { now }
+        } else {
+            val prev = activeKeyCounts[keyCode] ?: 0
+            if (prev <= 1) activeKeyCounts.remove(keyCode) else activeKeyCounts[keyCode] = prev - 1
+            keyDownTimes.remove(keyCode) ?: now
+        }
+        val metaState = currentMetaState()
+        logCtrlUi("dispatch origin=$fromUi code=$keyCode act=${if (action == KeyEvent.ACTION_DOWN) "DOWN" else "UP"} meta=$metaState")
+        if (GameControlsStore.isMouseCode(keyCode)) {
+            dispatchVirtualMouse(keyCode, action, downTime)
+        } else {
+            dispatchVirtualKey(keyCode, action, downTime, metaState)
+        }
+    }
+
+    private fun dispatchVirtualMouse(mouseCode: Int, keyAction: Int, downTime: Long) {
         runCatching {
-            if (mouseCode == GameControlsStore.MOUSE_WHEEL_UP || mouseCode == GameControlsStore.MOUSE_WHEEL_DOWN) {
-                if (keyAction != KeyEvent.ACTION_DOWN) return
-                val vScroll = if (mouseCode == GameControlsStore.MOUSE_WHEEL_UP) 1f else -1f
-                val props = arrayOf(MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_MOUSE })
-                val coords = arrayOf(MotionEvent.PointerCoords().apply {
-                    x = cx; y = cy; setAxisValue(MotionEvent.AXIS_VSCROLL, vScroll)
-                })
-                val scrollEv = MotionEvent.obtain(now, now, MotionEvent.ACTION_SCROLL, 1, props, coords, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0)
-                activity.dispatchGenericMotionEvent(scrollEv)
-                scrollEv.recycle()
-            } else {
-                val btnState = when (mouseCode) {
-                    GameControlsStore.MOUSE_LEFT -> MotionEvent.BUTTON_PRIMARY
-                    GameControlsStore.MOUSE_RIGHT -> MotionEvent.BUTTON_SECONDARY
-                    else -> MotionEvent.BUTTON_TERTIARY
-                }
-                val mAction = if (keyAction == KeyEvent.ACTION_DOWN) MotionEvent.ACTION_DOWN else MotionEvent.ACTION_UP
-                val props = arrayOf(MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_MOUSE })
-                val coords = arrayOf(MotionEvent.PointerCoords().apply { x = cx; y = cy; pressure = if (keyAction == KeyEvent.ACTION_DOWN) 1f else 0f })
-                val ev = MotionEvent.obtain(now, now, mAction, 1, props, coords, 0, if (keyAction == KeyEvent.ACTION_DOWN) btnState else 0, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0)
-                activity.dispatchTouchEvent(ev)
-                ev.recycle()
+            val host = activity as? MinecraftHostActivity
+            if (host != null) {
+                host.injectGameMouseEvent(
+                    mouseCode = mouseCode,
+                    keyAction = keyAction,
+                    downTime = downTime,
+                    overlayRoot = rootLayer,
+                    debugLog = controlsConfig.inputDebugLogEnabled
+                )
+                return
             }
+            val now = SystemClock.uptimeMillis().coerceAtLeast(downTime)
+            val cx = (rootLayer?.width ?: 1280) / 2f
+            val cy = (rootLayer?.height ?: 720) / 2f
+            val props = arrayOf(MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_MOUSE })
+            val coords = arrayOf(MotionEvent.PointerCoords().apply { x = cx; y = cy; pressure = if (keyAction == KeyEvent.ACTION_DOWN) 1f else 0f })
+            val mAction = if (keyAction == KeyEvent.ACTION_DOWN) MotionEvent.ACTION_DOWN else MotionEvent.ACTION_UP
+            val ev = MotionEvent.obtain(downTime, now, mAction, 1, props, coords, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0)
+            activity.dispatchTouchEvent(ev)
+            ev.recycle()
         }.onFailure { err ->
             Log.w(TAG, "dispatchVirtualMouse failed for code=$mouseCode", err)
         }
     }
 
-    private fun dispatchVirtualKey(keyCode: Int, action: Int) {
-        val now = SystemClock.uptimeMillis()
+    private fun dispatchVirtualKey(keyCode: Int, action: Int, downTime: Long = SystemClock.uptimeMillis(), metaState: Int = 0) {
         runCatching {
-            activity.dispatchKeyEvent(KeyEvent(now, now, action, keyCode, 0))
+            val host = activity as? MinecraftHostActivity
+            if (host != null) {
+                host.injectGameKeyEvent(
+                    keyCode = keyCode,
+                    action = action,
+                    metaState = metaState,
+                    downTime = downTime,
+                    debugLog = controlsConfig.inputDebugLogEnabled
+                )
+                return
+            }
+            val now = SystemClock.uptimeMillis().coerceAtLeast(downTime)
+            val ev = KeyEvent(
+                downTime,
+                now,
+                action,
+                keyCode,
+                0,
+                metaState,
+                android.view.KeyCharacterMap.VIRTUAL_KEYBOARD,
+                0,
+                0,
+                InputDevice.SOURCE_KEYBOARD
+            )
+            activity.dispatchKeyEvent(ev)
         }.onFailure { err ->
             Log.w(TAG, "dispatchVirtualKey failed for key=$keyCode", err)
         }
@@ -2702,14 +2860,14 @@ class InGameMenuLayer(
         private val rect = RectF()
         fun setActive(isActive: Boolean) {
             active = isActive
-            rimPaint.color = if (isActive) COLOR_MC_GREEN_LIGHT else COLOR_BORDER_STRONG
-            fillPaint.color = if (isActive) 0xEE22301F.toInt() else COLOR_FAB_BG
+            rimPaint.color = if (isActive) COLOR_ACCENT else COLOR_BORDER
+            fillPaint.color = if (isActive) 0xEE2B2416.toInt() else COLOR_FAB_BG
             invalidate()
         }
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             val w = width.toFloat(); val h = height.toFloat(); val d = resources.displayMetrics.density
-            val inset = 1.0f * d; val radius = 2.5f * d
+            val inset = 1.0f * d; val radius = 8.0f * d
             rect.set(inset, inset, w - inset, h - inset)
             canvas.drawRoundRect(rect, radius, radius, fillPaint)
             rimPaint.strokeWidth = (if (active) 1.5f else 1.0f) * d

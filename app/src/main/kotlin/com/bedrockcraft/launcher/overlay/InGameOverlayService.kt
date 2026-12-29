@@ -183,18 +183,19 @@ class InGameOverlayService : Service() {
         val d = dm.density
         val size = (44 * d * profile.menuButtonScale.coerceIn(0.7f, 1.8f)).toInt()
         val btn = TextView(this).apply {
-            text = "BC"
-            setTextColor(Color.parseColor("#041C0E"))
-            textSize = 13f * profile.menuButtonScale.coerceIn(0.8f, 1.4f)
+            text = "CL"
+            setTextColor(Color.parseColor("#E8EAED"))
+            textSize = 12f * profile.menuButtonScale.coerceIn(0.8f, 1.4f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             alpha = profile.menuButtonOpacity.coerceIn(0.25f, 1f)
             background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#2EC46A"))
-                setStroke((2 * d).toInt(), Color.parseColor("#101214"))
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 8 * d
+                setColor(Color.parseColor("#17191C"))
+                setStroke((1 * d).toInt().coerceAtLeast(1), Color.parseColor("#D49B35"))
             }
-            elevation = 10 * d
+            elevation = 0f
         }
         val params = WindowManager.LayoutParams(
             size, size, overlayType(),
@@ -255,9 +256,9 @@ class InGameOverlayService : Service() {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad, pad, pad)
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#EB101214"))
-                cornerRadius = 16 * d
-                setStroke((1.5f * d).toInt(), Color.parseColor("#319795"))
+                setColor(Color.parseColor("#F217191C"))
+                cornerRadius = 10 * d
+                setStroke((1 * d).toInt().coerceAtLeast(1), Color.parseColor("#2C3037"))
             }
         }
 
@@ -267,16 +268,16 @@ class InGameOverlayService : Service() {
             gravity = Gravity.CENTER_VERTICAL
         }
         val title = TextView(this).apply {
-            text = "BedrockCraft Menu"
-            setTextColor(Color.parseColor("#2EC46A"))
-            textSize = 15f
+            text = "HUD / Voice Overlay"
+            setTextColor(Color.parseColor("#E8EAED"))
+            textSize = 14f
             typeface = Typeface.DEFAULT_BOLD
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         val closeBtn = TextView(this).apply {
             text = "Close"
-            setTextColor(Color.WHITE)
-            textSize = 15f
+            setTextColor(Color.parseColor("#9AA0A6"))
+            textSize = 12f
             setOnClickListener { toggleMenuPanel() }
         }
         header.addView(title)
@@ -284,7 +285,7 @@ class InGameOverlayService : Service() {
         panel.addView(header)
 
         val statsTv = TextView(this).apply {
-            setTextColor(Color.parseColor("#E6EAF0"))
+            setTextColor(Color.parseColor("#E8EAED"))
             textSize = 11.5f
             typeface = Typeface.MONOSPACE
             setPadding(0, (8 * d).toInt(), 0, (6 * d).toInt())
@@ -293,7 +294,7 @@ class InGameOverlayService : Service() {
         panel.addView(statsTv)
 
         val cpsTv = TextView(this).apply {
-            setTextColor(Color.parseColor("#4FB5A8"))
+            setTextColor(Color.parseColor("#D49B35"))
             textSize = 12f
             typeface = Typeface.MONOSPACE
             setPadding(0, (2 * d).toInt(), 0, (4 * d).toInt())
@@ -302,14 +303,14 @@ class InGameOverlayService : Service() {
         panel.addView(cpsTv)
 
         // Real CPS tap pad inside menu
-        val tapPad = makeChipButton("TAP (CPS)", "#1A3324", "#2EC46A") {
+        val tapPad = makeChipButton("TAP (CPS)", "#D49B35", "#12100A") {
             InGameSessionState.recordRealTap()
             updateMenuContent()
         }
         val cpsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(tapPad, LinearLayout.LayoutParams(0, (36 * d).toInt(), 1f).apply { marginEnd = (6 * d).toInt() })
-            addView(makeChipButton("Reset CPS", "#20242A", "#E6EAF0") {
+            addView(makeChipButton("Reset CPS", "#202328", "#E8EAED") {
                 InGameSessionState.resetCps()
                 updateMenuContent()
             }, LinearLayout.LayoutParams(0, (36 * d).toInt(), 1f))
@@ -319,18 +320,18 @@ class InGameOverlayService : Service() {
         val timerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, (6 * d).toInt(), 0, (6 * d).toInt())
-            addView(makeChipButton("Timer", "#1D2D2E", "#4FB5A8") {
+            addView(makeChipButton("Timer", "#202328", "#E8EAED") {
                 InGameSessionState.toggleTimer()
                 updateMenuContent()
             }, LinearLayout.LayoutParams(0, (34 * d).toInt(), 1f).apply { marginEnd = (6 * d).toInt() })
-            addView(makeChipButton("Ping Now", "#20242A", "#E6EAF0") {
+            addView(makeChipButton("Ping Now", "#202328", "#E8EAED") {
                 triggerPing()
             }, LinearLayout.LayoutParams(0, (34 * d).toInt(), 1f))
         }
         panel.addView(timerRow)
 
         val voiceTv = TextView(this).apply {
-            setTextColor(Color.parseColor("#CBD5DF"))
+            setTextColor(Color.parseColor("#9AA0A6"))
             textSize = 11.5f
             setPadding(0, (4 * d).toInt(), 0, (4 * d).toInt())
         }
@@ -339,11 +340,11 @@ class InGameOverlayService : Service() {
 
         val voiceRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            addView(makeChipButton("Mute / Unmute", "#20242A", "#2EC46A") {
+            addView(makeChipButton("Mute / Unmute", "#202328", "#E8EAED") {
                 container?.voiceEngine?.toggleMute()
                 updateMenuContent()
             }, LinearLayout.LayoutParams(0, (34 * d).toInt(), 1f).apply { marginEnd = (6 * d).toInt() })
-            val pttBtn = makeChipButton("HOLD PTT", "#319795", "#041C0E") {}
+            val pttBtn = makeChipButton("HOLD PTT", "#D49B35", "#12100A") {}
             pttBtn.setOnTouchListener { _, ev ->
                 when (ev.action) {
                     MotionEvent.ACTION_DOWN -> { container?.voiceEngine?.setPttActive(true); true }
@@ -476,18 +477,18 @@ class InGameOverlayService : Service() {
         val dm = resources.displayMetrics
         val d = dm.density
         profile.buttons.filter { it.visible && it.action != CustomButtonAction.TOGGLE_MENU }.forEach { b ->
-            val bgColor = runCatching { Color.parseColor(b.colorHex) }.getOrDefault(Color.parseColor("#1D9E75"))
+            val bgColor = runCatching { Color.parseColor(b.colorHex) }.getOrDefault(Color.parseColor("#17191C"))
             val tv = TextView(this).apply {
                 text = b.label
-                setTextColor(Color.WHITE)
+                setTextColor(Color.parseColor("#E8EAED"))
                 textSize = 11f
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
                 alpha = b.opacity.coerceIn(0.15f, 1f)
                 background = GradientDrawable().apply {
                     setColor(bgColor)
-                    cornerRadius = 10 * d
-                    if (b.showBorder) setStroke((1.5f * d).toInt(), Color.parseColor("#80FFFFFF"))
+                    cornerRadius = 8 * d
+                    if (b.showBorder) setStroke((1 * d).toInt().coerceAtLeast(1), Color.parseColor("#2C3037"))
                 }
             }
             val params = WindowManager.LayoutParams(

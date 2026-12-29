@@ -1643,19 +1643,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _gameControls = MutableStateFlow(com.bedrockcraft.launcher.core.common.GameControlsStore.presetMinimal())
     val gameControls: StateFlow<com.bedrockcraft.launcher.core.model.GameControlsConfig> = _gameControls.asStateFlow()
+    private val gameControlsSaveSeq = java.util.concurrent.atomic.AtomicLong(0L)
 
     fun reloadGameControls() {
+        val seq = gameControlsSaveSeq.incrementAndGet()
         viewModelScope.launch(storageDispatcher) {
-            _gameControls.value = com.bedrockcraft.launcher.core.common.GameControlsStore.load(app)
+            val loaded = com.bedrockcraft.launcher.core.common.GameControlsStore.load(app)
+            if (gameControlsSaveSeq.get() == seq) {
+                _gameControls.value = loaded
+            }
         }
     }
 
     fun saveGameControls(config: com.bedrockcraft.launcher.core.model.GameControlsConfig) {
         val clean = com.bedrockcraft.launcher.core.common.GameControlsStore.sanitize(config)
+        val seq = gameControlsSaveSeq.incrementAndGet()
         _gameControls.value = clean
         viewModelScope.launch(storageDispatcher) {
             val saved = com.bedrockcraft.launcher.core.common.GameControlsStore.save(app, clean)
-            _gameControls.value = saved
+            if (gameControlsSaveSeq.get() == seq) {
+                _gameControls.value = saved
+            }
             _appearanceProfiles.value = com.bedrockcraft.launcher.core.common.AppearanceStore.syncControlsToActiveProfile(app, saved)
         }
     }

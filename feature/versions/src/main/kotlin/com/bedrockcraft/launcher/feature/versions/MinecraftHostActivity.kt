@@ -160,6 +160,11 @@ class MinecraftHostActivity : MainActivity() {
         super.onPause()
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        inGameMenuLayer?.onWindowFocusChanged(hasFocus)
+    }
+
     override fun onDestroy() {
         GameForegroundService.stop(applicationContext)
         inGameMenuLayer?.detach()
@@ -181,6 +186,138 @@ class MinecraftHostActivity : MainActivity() {
             return true
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    override fun onNativeKeyHandled(event: android.view.KeyEvent, handled: Boolean) {
+        if (inGameMenuLayer?.isInputDebugLogEnabled == true) {
+            val act = if (event.action == android.view.KeyEvent.ACTION_DOWN) "DOWN" else if (event.action == android.view.KeyEvent.ACTION_UP) "UP" else "${event.action}"
+            Log.i(
+                "BclCtrlInput",
+                "[CTRL_NATIVE] nativeKeyHandler(keyCode=${event.keyCode}, action=$act, source=${event.source}, dev=${event.deviceId}, meta=${event.metaState}) -> handled=$handled"
+            )
+        }
+    }
+
+    fun injectGameKeyEvent(
+        keyCode: Int,
+        action: Int,
+        metaState: Int = 0,
+        downTime: Long = android.os.SystemClock.uptimeMillis(),
+        repeat: Int = 0,
+        flags: Int = 0,
+        debugLog: Boolean = false
+    ): Boolean {
+        val eventTime = android.os.SystemClock.uptimeMillis().coerceAtLeast(downTime)
+        val ev = android.view.KeyEvent(
+            downTime,
+            eventTime,
+            action,
+            keyCode,
+            repeat,
+            metaState,
+            android.view.KeyCharacterMap.VIRTUAL_KEYBOARD,
+            0,
+            flags,
+            android.view.InputDevice.SOURCE_KEYBOARD
+        )
+        val result = dispatchKeyEvent(ev)
+        if (debugLog) {
+            val act = if (action == android.view.KeyEvent.ACTION_DOWN) "DOWN" else if (action == android.view.KeyEvent.ACTION_UP) "UP" else "$action"
+            Log.i(
+                "BclCtrlInput",
+                "[CTRL_DISPATCH] target=MinecraftHostActivity keyCode=$keyCode action=$act source=${ev.source} dev=${ev.deviceId} meta=$metaState repeat=$repeat result=$result"
+            )
+        }
+        return result
+    }
+
+    fun injectGameMouseEvent(
+        mouseCode: Int,
+        keyAction: Int,
+        downTime: Long = android.os.SystemClock.uptimeMillis(),
+        overlayRoot: android.view.View? = null,
+        debugLog: Boolean = false
+    ): Boolean {
+        val eventTime = android.os.SystemClock.uptimeMillis().coerceAtLeast(downTime)
+        val content = findViewById<android.view.ViewGroup>(android.R.id.content)
+        val target = findGameInputTargetView(content, overlayRoot) ?: content ?: return false
+        val cx = (target.width.takeIf { it > 0 } ?: 1280) / 2f
+        val cy = (target.height.takeIf { it > 0 } ?: 720) / 2f
+        val props = arrayOf(
+            android.view.MotionEvent.PointerProperties().apply {
+                id = 0
+                toolType = android.view.MotionEvent.TOOL_TYPE_MOUSE
+            }
+        )
+        val result = if (
+            mouseCode == com.bedrockcraft.launcher.core.common.GameControlsStore.MOUSE_WHEEL_UP ||
+            mouseCode == com.bedrockcraft.launcher.core.common.GameControlsStore.MOUSE_WHEEL_DOWN
+        ) {
+            if (keyAction != android.view.KeyEvent.ACTION_DOWN) return false
+            val vScroll = if (mouseCode == com.bedrockcraft.launcher.core.common.GameControlsStore.MOUSE_WHEEL_UP) 1f else -1f
+            val coords = arrayOf(
+                android.view.MotionEvent.PointerCoords().apply {
+                    x = cx; y = cy
+                    setAxisValue(android.view.MotionEvent.AXIS_VSCROLL, vScroll)
+                }
+            )
+            val scrollEv = android.view.MotionEvent.obtain(
+                downTime, eventTime, android.view.MotionEvent.ACTION_SCROLL,
+                1, props, coords, 0, 0, 1f, 1f, 0, 0,
+                android.view.InputDevice.SOURCE_MOUSE, 0
+            )
+            val ok = target.dispatchGenericMotionEvent(scrollEv)
+            scrollEv.recycle()
+            ok
+        } else {
+            val btnState = when (mouseCode) {
+                com.bedrockcraft.launcher.core.common.GameControlsStore.MOUSE_LEFT -> android.view.MotionEvent.BUTTON_PRIMARY
+                com.bedrockcraft.launcher.core.common.GameControlsStore.MOUSE_RIGHT -> android.view.MotionEvent.BUTTON_SECONDARY
+                else -> android.view.MotionEvent.BUTTON_TERTIARY
+            }
+            val mAction = if (keyAction == android.view.KeyEvent.ACTION_DOWN) android.view.MotionEvent.ACTION_DOWN else android.view.MotionEvent.ACTION_UP
+            val coords = arrayOf(
+                android.view.MotionEvent.PointerCoords().apply {
+                    x = cx; y = cy
+                    pressure = if (keyAction == android.view.KeyEvent.ACTION_DOWN) 1f else 0f
+                }
+            )
+            val ev = android.view.MotionEvent.obtain(
+                downTime, eventTime, mAction,
+                1, props, coords, 0,
+                if (keyAction == android.view.KeyEvent.ACTION_DOWN) btnState else 0,
+                1f, 1f, 0, 0,
+                android.view.InputDevice.SOURCE_MOUSE, 0
+            )
+            val ok = target.dispatchTouchEvent(ev)
+            ev.recycle()
+            ok
+        }
+        if (debugLog) {
+            Log.i(
+                "BclCtrlInput",
+                "[CTRL_DISPATCH] target=${target.javaClass.simpleName} mouseCode=$mouseCode action=$keyAction source=${android.view.InputDevice.SOURCE_MOUSE} result=$result"
+            )
+        }
+        return result
+    }
+
+    private fun findGameInputTargetView(root: android.view.View?, exclude: android.view.View?): android.view.View? {
+        if (root == null || root === exclude) return null
+        if (root is android.view.SurfaceView) return root
+        if (root is android.view.ViewGroup) {
+            for (i in 0 until root.childCount) {
+                val child = root.getChildAt(i)
+                if (child === exclude) continue
+                val found = findGameInputTargetView(child, exclude)
+                if (found != null) return found
+            }
+            for (i in 0 until root.childCount) {
+                val child = root.getChildAt(i)
+                if (child !== exclude) return child
+            }
+        }
+        return null
     }
 
     private fun setStage(stage: String) {

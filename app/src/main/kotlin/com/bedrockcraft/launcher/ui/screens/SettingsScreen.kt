@@ -188,9 +188,9 @@ fun SettingsScreen(
                     checked = settings.animationsEnabled,
                     onCheckedChange = { v -> vm.updateSettings { it.copy(animationsEnabled = v) } }
                 )
-                var quickAccentHex by remember { mutableStateOf("#1F9D55") }
+                var quickAccentHex by remember { mutableStateOf("#D49B35") }
                 com.bedrockcraft.launcher.ui.components.VisualColorPicker(
-                    title = "Theme Accent / Neon Color",
+                    title = "Theme Accent Color",
                     currentHex = quickAccentHex,
                     onColorChanged = { quickAccentHex = it }
                 )

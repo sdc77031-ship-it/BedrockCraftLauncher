@@ -51,10 +51,11 @@ enum class ClientButtonStyle {
     DANGER
 }
 
-val ClientShape = RoundedCornerShape(4.dp)
+val ClientShape = RoundedCornerShape(8.dp)
+val ClientCardShape = RoundedCornerShape(10.dp)
 
 /**
- * Slim uppercase section divider bar (desktop launcher style, zero cards).
+ * Slim uppercase section divider bar (flat dark style, zero elevation).
  */
 @Composable
 fun ClientSectionHeader(
@@ -84,7 +85,7 @@ fun ClientSectionHeader(
             }
         }
     }
-    HorizontalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outline)
+    HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
 }
 
 /**
@@ -104,22 +105,22 @@ fun ClientButton(
     val pressed by interaction.collectIsPressedAsState()
 
     val bg = when (style) {
-        ClientButtonStyle.PRIMARY -> if (pressed) Color(0xFF178044) else MaterialTheme.colorScheme.primary
-        ClientButtonStyle.SECONDARY -> if (pressed) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
-        ClientButtonStyle.GHOST -> if (pressed) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f) else Color.Transparent
-        ClientButtonStyle.DANGER -> if (pressed) Color(0xFFA63A3A) else BedrockColors.Danger.copy(alpha = 0.16f)
+        ClientButtonStyle.PRIMARY -> if (pressed) Color(0xFFB88328) else MaterialTheme.colorScheme.primary
+        ClientButtonStyle.SECONDARY -> if (pressed) Color(0xFF282C33) else MaterialTheme.colorScheme.surfaceVariant
+        ClientButtonStyle.GHOST -> if (pressed) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent
+        ClientButtonStyle.DANGER -> if (pressed) Color(0xFF9F4545) else BedrockColors.Danger.copy(alpha = 0.16f)
     }
     val fg = when (style) {
-        ClientButtonStyle.PRIMARY -> Color.White
+        ClientButtonStyle.PRIMARY -> Color(0xFF12100A)
         ClientButtonStyle.SECONDARY -> MaterialTheme.colorScheme.onSurface
         ClientButtonStyle.GHOST -> MaterialTheme.colorScheme.onSurfaceVariant
         ClientButtonStyle.DANGER -> BedrockColors.Danger
     }
     val border = when (style) {
-        ClientButtonStyle.PRIMARY -> BorderStroke(0.75.dp, Color(0x33FFFFFF))
-        ClientButtonStyle.SECONDARY -> BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline)
+        ClientButtonStyle.PRIMARY -> null
+        ClientButtonStyle.SECONDARY -> BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
         ClientButtonStyle.GHOST -> null
-        ClientButtonStyle.DANGER -> BorderStroke(0.75.dp, BedrockColors.Danger.copy(alpha = 0.45f))
+        ClientButtonStyle.DANGER -> BorderStroke(1.dp, BedrockColors.Danger.copy(alpha = 0.55f))
     }
 
     Row(
@@ -235,10 +236,10 @@ fun ClientTag(
 ) {
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(3.dp))
+            .clip(RoundedCornerShape(6.dp))
             .background(color.copy(alpha = 0.12f))
-            .border(0.5.dp, color.copy(alpha = 0.35f), RoundedCornerShape(3.dp))
-            .padding(horizontal = 5.dp, vertical = 1.dp)
+            .border(1.dp, color.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 6.dp, vertical = 2.dp)
     ) {
         Text(
             text = text,

@@ -473,19 +473,19 @@ private fun CustomThemeBuilderTab(
     onExportJson: (CustomThemeTokens) -> Unit
 ) {
     var name by remember { mutableStateOf("My Custom Theme") }
-    var primaryHex by remember { mutableStateOf("#2EC46A") }
-    var secondaryHex by remember { mutableStateOf("#319795") }
-    var bgHex by remember { mutableStateOf("#101214") }
-    var surfaceHex by remember { mutableStateOf("#171A1E") }
-    var radius by remember { mutableStateOf(14f) }
+    var primaryHex by remember { mutableStateOf("#D49B35") }
+    var secondaryHex by remember { mutableStateOf("#9AA0A6") }
+    var bgHex by remember { mutableStateOf("#0F1012") }
+    var surfaceHex by remember { mutableStateOf("#17191C") }
+    var radius by remember { mutableStateOf(10f) }
     var isDark by remember { mutableStateOf(true) }
 
     val presets = listOf(
-        Triple("Emerald", "#2EC46A", "#319795"),
-        Triple("Crimson", "#F43F5E", "#FB7185"),
-        Triple("Amber", "#F59E0B", "#14B8A6"),
-        Triple("Cyan", "#06B6D4", "#3B82F6"),
-        Triple("Violet", "#A855F7", "#2DD4BF")
+        Triple("Corn Amber", "#D49B35", "#9AA0A6"),
+        Triple("Neutral Slate", "#9AA0A6", "#6E747E"),
+        Triple("Crimson", "#C95B5B", "#9AA0A6"),
+        Triple("Sage", "#4FA36B", "#9AA0A6"),
+        Triple("Ochre", "#C9923B", "#9AA0A6")
     )
 
     LazyColumn(
