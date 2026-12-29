@@ -160,6 +160,16 @@ public class HttpClientRequest {
                     OnRequestCompleted(requestId, new HttpClientResponse(requestId, response, appContext, host, authStage, methodPath));
                 } catch (Throwable t) {
                     XalAuthDiagnostics.recordHttp(appContext, "HTTP_JNI_OK_ERR", host, methodPath, code, -1L, t.getClass().getSimpleName(), elapsed);
+                    try {
+                        response.close();
+                    } catch (Throwable ignored) {
+                    }
+                    try {
+                        StringWriter sw = new StringWriter();
+                        t.printStackTrace(new PrintWriter(sw));
+                        OnRequestFailed(requestId, t.getClass().getCanonicalName(), sw.toString(), GetAllNetworksInfo(), false);
+                    } catch (Throwable ignored) {
+                    }
                 }
             }
         });

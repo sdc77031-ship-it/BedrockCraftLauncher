@@ -51,7 +51,8 @@ public class HardwareInformation {
     public static String getSoCName() {
         String cPULine;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            cPULine = Build.SOC_MODEL.equals("unknown") ? "" : Build.SOC_MODEL;
+            String soc = Build.SOC_MODEL;
+            cPULine = (soc == null || "unknown".equalsIgnoreCase(soc)) ? "" : soc;
         } else {
             cPULine = cpuInfo.getCPULine("Hardware");
         }

@@ -224,14 +224,36 @@ object CrashLogStore {
             sections.add("Latest crashing :minecraft PID: $latestPid (${pidLines.size} log lines)")
         }
 
-        // 2. Last 60 normal :minecraft log lines BEFORE the fatal signal (exact runtime context!)
-        val contextCandidates = pidLines.filter { line ->
+        // 2. Last 60 normal :minecraft log lines BEFORE the fatal signal (collapsing spam like E/perf_hint!)
+        val rawContext = pidLines.filter { line ->
             !line.contains("F/DEBUG") &&
                 !line.contains("runtime.cc:769") &&
                 !line.startsWith("--------- beginning")
         }
-        if (contextCandidates.isNotEmpty()) {
-            addUnique("--- [LAST :MINECRAFT LOGS BEFORE CRASH] ---", contextCandidates.takeLast(60))
+        val collapsedContext = mutableListOf<String>()
+        var lastKey = ""
+        var lastLine = ""
+        var repeatCount = 0
+        fun flushCollapsed() {
+            if (repeatCount == 0) return
+            collapsedContext.add(if (repeatCount > 1) "$lastLine (×$repeatCount)" else lastLine)
+            repeatCount = 0
+        }
+        for (line in rawContext) {
+            // Strip leading timestamp so identical messages across frames collapse cleanly
+            val msgKey = line.replaceFirst(Regex("^\\d{2}-\\d{2}\\s+\\d{2}:\\d{2}:\\d{2}\\.\\d+\\s+"), "")
+            if (msgKey == lastKey && repeatCount > 0) {
+                repeatCount++
+            } else {
+                flushCollapsed()
+                lastKey = msgKey
+                lastLine = line
+                repeatCount = 1
+            }
+        }
+        flushCollapsed()
+        if (collapsedContext.isNotEmpty()) {
+            addUnique("--- [LAST :MINECRAFT LOGS BEFORE CRASH] ---", collapsedContext.takeLast(60))
         }
 
         // 3. Targeted abort / signal / DEBUG reason (deduplicated across whole UID)

@@ -76,10 +76,16 @@ public class HttpClientResponse {
                     );
                 }
             }
+        } catch (IOException io) {
+            if (diagContext != null && diagHost != null) {
+                XalAuthDiagnostics.recordHttp(diagContext, "HTTP_BODY_ERR", diagHost, diagPath, response.code(), out.totalBytes, io.getClass().getSimpleName(), 0L);
+            }
+            throw io;
         } catch (Throwable t) {
             if (diagContext != null && diagHost != null) {
                 XalAuthDiagnostics.recordHttp(diagContext, "HTTP_BODY_ERR", diagHost, diagPath, response.code(), out.totalBytes, t.getClass().getSimpleName(), 0L);
             }
+            throw new IOException("Response body read failed: " + t.getClass().getSimpleName(), t);
         } finally {
             response.close();
         }

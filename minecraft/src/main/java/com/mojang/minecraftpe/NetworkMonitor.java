@@ -77,26 +77,41 @@ public class NetworkMonitor {
         for (int transportType : transportTypes) {
             builder.addTransportType(transportType);
         }
-        connMan.registerNetworkCallback(builder.build(), callback);
-        callbacks.add(callback);
+        try {
+            connMan.registerNetworkCallback(builder.build(), callback);
+            callbacks.add(callback);
+        } catch (Throwable ignored) {
+            // Avoid crashing on strict OEM callback limits; fall back safely
+        }
     }
 
     @RequiresApi(api = Build.VERSION_CODES.LOLLIPOP)
-    private void unregisterCallbacks() {
+    private synchronized void unregisterCallbacks() {
         ConnectivityManager connMan = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
-        for (ConnectivityManager.NetworkCallback callback : callbacks)
-            connMan.unregisterNetworkCallback(callback);
+        if (connMan == null) {
+            callbacks.clear();
+            return;
+        }
+        for (ConnectivityManager.NetworkCallback callback : callbacks) {
+            try {
+                connMan.unregisterNetworkCallback(callback);
+            } catch (Throwable ignored) {
+            }
+        }
         callbacks.clear();
     }
 
-    private void setHasNetworkType(NetworkType type, boolean available) {
+    private synchronized void setHasNetworkType(NetworkType type, boolean available) {
         if (type == NetworkType.Cable)
-            cableAvailable += available ? 1 : -1;
+            cableAvailable = Math.max(0, cableAvailable + (available ? 1 : -1));
         if (type == NetworkType.Wifi)
-            wifiAvailable += available ? 1 : -1;
+            wifiAvailable = Math.max(0, wifiAvailable + (available ? 1 : -1));
         if (type == NetworkType.Other)
-            otherAvailable += available ? 1 : -1;
-        nativeUpdateNetworkStatus(cableAvailable > 0, wifiAvailable > 0, otherAvailable > 0);
+            otherAvailable = Math.max(0, otherAvailable + (available ? 1 : -1));
+        try {
+            nativeUpdateNetworkStatus(cableAvailable > 0, wifiAvailable > 0, otherAvailable > 0);
+        } catch (Throwable ignored) {
+        }
     }
 
 

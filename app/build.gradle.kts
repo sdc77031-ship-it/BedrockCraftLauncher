@@ -12,8 +12,8 @@ android {
         applicationId = "com.bedrockcraft.launcher"
         minSdk = 26
         targetSdk = 35
-        versionCode = 27
-        versionName = "3.6.1"
+        versionCode = 28
+        versionName = "3.6.2"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
