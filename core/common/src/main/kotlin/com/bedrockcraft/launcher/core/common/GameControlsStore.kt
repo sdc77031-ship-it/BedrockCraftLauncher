@@ -2,6 +2,7 @@ package com.bedrockcraft.launcher.core.common
 
 import android.content.Context
 import android.view.KeyEvent
+import com.bedrockcraft.launcher.core.model.ButtonContext
 import com.bedrockcraft.launcher.core.model.GameControlsConfig
 import com.bedrockcraft.launcher.core.model.KeyBehavior
 import com.bedrockcraft.launcher.core.model.VirtualKeyButton
@@ -19,12 +20,23 @@ object GameControlsStore {
     const val MAX_BUTTONS = 48
     private val gson = GsonBuilder().setPrettyPrinting().create()
 
+    // Reserved negative codes dispatched as Android MotionEvent mouse/scroll events
+    const val MOUSE_LEFT = -101
+    const val MOUSE_RIGHT = -102
+    const val MOUSE_MIDDLE = -103
+    const val MOUSE_WHEEL_UP = -104
+    const val MOUSE_WHEEL_DOWN = -105
+
+    fun isMouseCode(keyCode: Int): Boolean = keyCode in MOUSE_WHEEL_DOWN..MOUSE_LEFT
+
     enum class KeyCategory(val label: String) {
         POPULAR("Popular"),
         LETTERS("A–Z"),
         DIGITS("0–9"),
+        PUNCTUATION("Symbols"),
         FUNCTION("F1–F12"),
         MODIFIERS("Modifiers"),
+        MOUSE("Mouse"),
         CORE("Core"),
         NAVIGATION("Navigation"),
         NUMPAD("NumPad")
@@ -99,6 +111,19 @@ object GameControlsStore {
             add(KeyOption("Digit $ch", ch.toString(), code, KeyCategory.DIGITS, bedrockNote = note))
         }
 
+        // Punctuation & Symbols
+        add(KeyOption("Grave (`)", "`", KeyEvent.KEYCODE_GRAVE, KeyCategory.PUNCTUATION))
+        add(KeyOption("Minus (-)", "-", KeyEvent.KEYCODE_MINUS, KeyCategory.PUNCTUATION))
+        add(KeyOption("Equals (=)", "=", KeyEvent.KEYCODE_EQUALS, KeyCategory.PUNCTUATION))
+        add(KeyOption("Left Bracket ([)", "[", KeyEvent.KEYCODE_LEFT_BRACKET, KeyCategory.PUNCTUATION))
+        add(KeyOption("Right Bracket (])", "]", KeyEvent.KEYCODE_RIGHT_BRACKET, KeyCategory.PUNCTUATION))
+        add(KeyOption("Backslash (\\)", "\\", KeyEvent.KEYCODE_BACKSLASH, KeyCategory.PUNCTUATION))
+        add(KeyOption("Semicolon (;)", ";", KeyEvent.KEYCODE_SEMICOLON, KeyCategory.PUNCTUATION))
+        add(KeyOption("Apostrophe (')", "'", KeyEvent.KEYCODE_APOSTROPHE, KeyCategory.PUNCTUATION))
+        add(KeyOption("Comma (,)", ",", KeyEvent.KEYCODE_COMMA, KeyCategory.PUNCTUATION))
+        add(KeyOption("Period (.)", ".", KeyEvent.KEYCODE_PERIOD, KeyCategory.PUNCTUATION))
+        add(KeyOption("Slash (/)", "/", KeyEvent.KEYCODE_SLASH, KeyCategory.PUNCTUATION, bedrockNote = "Opens command chat in Bedrock"))
+
         // Function F1-F12
         val fKeys = listOf(
             1 to KeyEvent.KEYCODE_F1, 2 to KeyEvent.KEYCODE_F2, 3 to KeyEvent.KEYCODE_F3,
@@ -123,8 +148,16 @@ object GameControlsStore {
         add(KeyOption("Ctrl Right", "RCT", KeyEvent.KEYCODE_CTRL_RIGHT, KeyCategory.MODIFIERS, defaultToggle = true))
         add(KeyOption("Alt Left", "LAL", KeyEvent.KEYCODE_ALT_LEFT, KeyCategory.MODIFIERS))
         add(KeyOption("Alt Right", "RAL", KeyEvent.KEYCODE_ALT_RIGHT, KeyCategory.MODIFIERS))
+        add(KeyOption("Caps Lock", "CAP", KeyEvent.KEYCODE_CAPS_LOCK, KeyCategory.MODIFIERS, defaultToggle = true))
         add(KeyOption("Meta Left", "LMT", KeyEvent.KEYCODE_META_LEFT, KeyCategory.MODIFIERS, bedrockNote = "Often intercepted by OS"))
         add(KeyOption("Meta Right", "RMT", KeyEvent.KEYCODE_META_RIGHT, KeyCategory.MODIFIERS, bedrockNote = "Often intercepted by OS"))
+
+        // Mouse & Wheel (dispatched as MotionEvent; Bedrock support varies by input mode)
+        add(KeyOption("Mouse Left (LMB)", "LMB", MOUSE_LEFT, KeyCategory.MOUSE, bedrockNote = "Requires pointer/mouse input in Bedrock"))
+        add(KeyOption("Mouse Right (RMB)", "RMB", MOUSE_RIGHT, KeyCategory.MOUSE, bedrockNote = "Requires pointer/mouse input in Bedrock"))
+        add(KeyOption("Mouse Middle (MMB)", "MMB", MOUSE_MIDDLE, KeyCategory.MOUSE, bedrockNote = "Pick block in Creative if supported"))
+        add(KeyOption("Wheel Up", "WH↑", MOUSE_WHEEL_UP, KeyCategory.MOUSE, bedrockNote = "Scroll hotbar prev"))
+        add(KeyOption("Wheel Down", "WH↓", MOUSE_WHEEL_DOWN, KeyCategory.MOUSE, bedrockNote = "Scroll hotbar next"))
 
         // Core
         add(KeyOption("Space", "SPC", KeyEvent.KEYCODE_SPACE, KeyCategory.CORE))
@@ -234,27 +267,42 @@ object GameControlsStore {
     private fun storeFile(context: Context): File =
         File(context.applicationContext.filesDir, FILE_NAME)
 
+    private fun backupFile(context: Context): File =
+        File(context.applicationContext.filesDir, "$FILE_NAME.bak")
+
+    @Synchronized
     fun load(context: Context): GameControlsConfig {
         val file = storeFile(context)
-        if (!file.exists()) {
+        val bak = backupFile(context)
+        if (!file.exists() && !bak.exists()) {
             val def = presetMinimal()
             save(context, def)
             return def
         }
-        return runCatching {
-            val parsed = gson.fromJson(file.readText(StandardCharsets.UTF_8), GameControlsConfig::class.java)
-            sanitize(parsed ?: presetMinimal())
-        }.getOrElse { presetMinimal() }
+        fun parse(target: File): GameControlsConfig? {
+            if (!target.exists()) return null
+            return runCatching {
+                val parsed = gson.fromJson(target.readText(StandardCharsets.UTF_8), GameControlsConfig::class.java)
+                parsed?.let { sanitize(it) }
+            }.getOrNull()
+        }
+        return parse(file) ?: parse(bak) ?: presetMinimal()
     }
 
+    @Synchronized
     fun save(context: Context, config: GameControlsConfig): GameControlsConfig {
         val clean = sanitize(config.copy(updatedAt = System.currentTimeMillis()))
         val file = storeFile(context)
-        file.parentFile?.mkdirs()
-        val tmp = File(file.parentFile, "$FILE_NAME.tmp")
-        tmp.writeText(gson.toJson(clean), StandardCharsets.UTF_8)
+        val parent = file.parentFile ?: return clean
+        parent.mkdirs()
+        val payload = gson.toJson(clean)
+        val tmp = File(parent, "$FILE_NAME.tmp")
+        tmp.writeText(payload, StandardCharsets.UTF_8)
+        if (file.exists() && file.length() > 2L) {
+            runCatching { file.copyTo(backupFile(context), overwrite = true) }
+        }
         if (!tmp.renameTo(file)) {
-            file.writeText(gson.toJson(clean), StandardCharsets.UTF_8)
+            file.writeText(payload, StandardCharsets.UTF_8)
             tmp.delete()
         }
         return clean
@@ -278,6 +326,9 @@ object GameControlsStore {
                 val rawTextAlign = b.textAlign as String?
                 val rawIconName = b.iconName as String?
                 val rawCombos = b.comboKeyCodes as List<Int>?
+                val rawContext = b.context as ButtonContext?
+                val rawGroupId = b.groupId as String?
+                val rawMacro = b.macroSequence as List<Int>?
                 VirtualKeyButton(
                     id = if (rawId.isNullOrBlank()) "btn_${b.keyCode}" else rawId,
                     label = if (rawLabel.isNullOrBlank()) "KEY" else rawLabel.trim().take(12).ifBlank { "KEY" },
@@ -294,16 +345,21 @@ object GameControlsStore {
                     visible = b.visible,
                     locked = b.locked,
                     isHideHudAction = b.isHideHudAction,
-                    textColorHex = if (rawTextColor.isNullOrBlank()) "#F2F2F4" else rawTextColor,
-                    bgColorHex = if (rawBgColor.isNullOrBlank()) "#18181C" else rawBgColor,
-                    borderColorHex = if (rawBorderColor.isNullOrBlank()) "#A0A0AC" else rawBorderColor,
+                    textColorHex = if (rawTextColor.isNullOrBlank()) "#E8EAEE" else rawTextColor,
+                    bgColorHex = if (rawBgColor.isNullOrBlank()) "#14161A" else rawBgColor,
+                    borderColorHex = if (rawBorderColor.isNullOrBlank()) "#6E7582" else rawBorderColor,
                     borderWidthDp = b.borderWidthDp.coerceIn(0f, 6f),
                     cornerRadiusDp = b.cornerRadiusDp.coerceIn(0, 36),
                     textSizeSp = (if (b.textSizeSp <= 0f) 10.5f else b.textSizeSp).coerceIn(7f, 24f),
                     showText = b.showText,
                     textAlign = if (rawTextAlign.isNullOrBlank()) "CENTER" else rawTextAlign,
                     iconName = rawIconName.orEmpty(),
-                    comboKeyCodes = rawCombos?.distinct()?.take(4) ?: emptyList()
+                    comboKeyCodes = rawCombos?.distinct()?.take(4) ?: emptyList(),
+                    context = rawContext ?: ButtonContext.ALL,
+                    passThrough = b.passThrough,
+                    groupId = rawGroupId.orEmpty().trim().take(20),
+                    isDrawerToggle = b.isDrawerToggle,
+                    macroSequence = rawMacro?.take(8) ?: emptyList()
                 )
             },
             updatedAt = if (config.updatedAt <= 0L) System.currentTimeMillis() else config.updatedAt

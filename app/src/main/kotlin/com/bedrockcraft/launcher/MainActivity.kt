@@ -159,6 +159,7 @@ class MainActivity : AppCompatActivity() {
             val activeThemeId by viewModel.activeThemeId.collectAsStateWithLifecycle()
             val customThemes by viewModel.customThemes.collectAsStateWithLifecycle()
             val installedPlugins by viewModel.installedPlugins.collectAsStateWithLifecycle()
+            val pluginSafeMode by viewModel.pluginSafeMode.collectAsStateWithLifecycle()
             val appearanceProfiles by viewModel.appearanceProfiles.collectAsStateWithLifecycle()
 
             val activeProfile = remember(appearanceProfiles) {
@@ -167,14 +168,16 @@ class MainActivity : AppCompatActivity() {
                     ?: AppearanceStore.presetMinimal()
             }
 
-            val activeCustomTheme = remember(activeThemeId, customThemes, installedPlugins) {
+            val activeCustomTheme = remember(activeThemeId, customThemes, installedPlugins, pluginSafeMode) {
                 val id = activeThemeId ?: return@remember null
                 customThemes.firstOrNull { it.id == id }
-                    ?: installedPlugins.firstOrNull {
-                        it.enabled && it.isCompatible &&
-                            it.grantedPermissions.contains(PluginPermission.THEME_OVERRIDE) &&
-                            it.manifest.themeTokens?.id == id
-                    }?.manifest?.themeTokens
+                    ?: if (!pluginSafeMode) {
+                        installedPlugins.firstOrNull {
+                            it.enabled && !it.safeModeDisabled && it.isCompatible &&
+                                it.grantedPermissions.contains(PluginPermission.THEME_OVERRIDE) &&
+                                it.manifest.themeTokens?.id == id
+                        }?.manifest?.themeTokens
+                    } else null
             }
 
             val tabs = remember {

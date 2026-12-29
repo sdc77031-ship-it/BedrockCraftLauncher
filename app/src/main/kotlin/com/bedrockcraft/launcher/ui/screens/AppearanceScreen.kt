@@ -502,14 +502,24 @@ internal fun LabeledSlider(
     valueText: String,
     value: Float,
     range: ClosedFloatingPointRange<Float>,
+    onValueChangeFinished: (() -> Unit)? = null,
     onValueChange: (Float) -> Unit
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
-            Text(valueText, fontSize = 10.5.sp, color = MaterialTheme.colorScheme.primary)
+            Text(
+                valueText,
+                style = androidx.compose.ui.text.TextStyle(fontSize = 10.5.sp, fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.primary
+            )
         }
-        Slider(value = value, onValueChange = onValueChange, valueRange = range)
+        Slider(
+            value = value.coerceIn(range.start, range.endInclusive),
+            onValueChange = { onValueChange(it.coerceIn(range.start, range.endInclusive)) },
+            onValueChangeFinished = onValueChangeFinished,
+            valueRange = range
+        )
     }
 }
 

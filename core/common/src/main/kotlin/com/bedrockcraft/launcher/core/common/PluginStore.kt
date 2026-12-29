@@ -16,158 +16,125 @@ import com.google.gson.GsonBuilder
 import com.google.gson.reflect.TypeToken
 import java.io.File
 import java.nio.charset.StandardCharsets
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
- * Safe declarative Launcher Plugin Manager (API v1).
+ * Hardened declarative Corn Plugin Manager (`.cornplug`, API v1).
  *
- * Security model:
- * - Plugins are declarative JSON manifests ONLY — no DEX/JAR/native code execution.
- * - Strict API version matching (`SUPPORTED_PLUGIN_API_VERSION = 1`).
- * - Explicit permission grants controlled per plugin.
- * - Safe-mode disable flag isolates malfunctioning manifests without affecting Minecraft or worlds.
+ * Security & crash-isolation guarantees:
+ * - Declarative JSON manifests ONLY — zero DEX/JAR/native code execution.
+ * - Thread-safe `@Synchronized` atomic persistence (temp file + fallback + backup).
+ * - Constructor-based null-safe sanitization for all Gson-deserialized objects (zero Kotlin NPEs).
+ * - Strict schema validation (id regex, API version, path traversal guard, HTTPS URLs).
+ * - Error journal + crash counter + global Safe Mode toggle ("launch without plugins").
  */
 object PluginStore {
+    const val PLUGIN_EXTENSION = ".cornplug"
+    const val MAX_MANIFEST_BYTES = 256 * 1024
+
     private const val PLUGINS_FILE = "launcher_plugins_v1.json"
     private const val CUSTOM_THEMES_FILE = "custom_themes_v1.json"
     private const val ACTIVE_THEME_FILE = "active_theme_id.txt"
+    private const val ERROR_LOG_FILE = "plugin_error_log.txt"
+    private const val SAFE_MODE_FILE = "plugin_safe_mode.txt"
+
+    private val lock = Any()
+    private val ID_REGEX = Regex("^[a-zA-Z0-9._-]{2,64}$")
     private val HEX_REGEX = Regex("^#[0-9A-Fa-f]{6}$")
+    private val ALLOWED_ROUTES = setOf("versions", "forge", "addons", "plugins", "voice", "settings", "performance")
+    private val ALLOWED_ACTIONS = setOf("open_forge", "open_voice", "toggle_mute", "reset_cps", "toggle_timer", "open_settings")
     private val gson: Gson = GsonBuilder().setPrettyPrinting().create()
 
     fun builtinCatalog(): List<PluginCatalogItem> = listOf(
         PluginCatalogItem(
             manifest = PluginManifest(
-                id = "bcl.theme.nether_obsidian",
-                name = "Obsidian Amber Theme",
+                id = "corn.sample.welcome",
+                name = "Corn Gold Sample",
                 version = "1.0.0",
                 apiVersion = 1,
-                author = "BedrockCraft Team",
-                description = "High-contrast dark obsidian palette with warm amber and muted cyan accents.",
-                type = LauncherPluginType.THEME,
-                permissions = listOf(PluginPermission.THEME_OVERRIDE),
-                iconHex = "#E0A43B",
+                author = "SeamedCorn17140",
+                description = "Эталонный плагин .cornplug: сдержанная тема Corn Gold, баннер, виджеты и быстрые действия.",
+                type = LauncherPluginType.WIDGET,
+                permissions = listOf(PluginPermission.HOME_WIDGET, PluginPermission.QUICK_MENU, PluginPermission.THEME_OVERRIDE),
+                iconHex = "#D4A03E",
+                homeBannerText = "Кукурузный Лаунчер • Corn Gold активен",
                 themeTokens = CustomThemeTokens(
-                    id = "obsidian_amber",
-                    name = "Obsidian Amber",
-                    primaryHex = "#E0A43B",
-                    secondaryHex = "#38B2AC",
-                    bgHex = "#0D0D10",
-                    surfaceHex = "#16161C",
-                    surfaceHighHex = "#22222C",
-                    textHex = "#F5F3EF",
-                    mutedTextHex = "#9E9990",
-                    outlineHex = "#31313D",
-                    cornerRadiusDp = 12,
+                    id = "corn_gold_dark",
+                    name = "Corn Gold Dark",
+                    primaryHex = "#D4A03E",
+                    secondaryHex = "#8C93A0",
+                    bgHex = "#0E0F12",
+                    surfaceHex = "#15171B",
+                    surfaceHighHex = "#1C1F25",
+                    textHex = "#E8EAEE",
+                    mutedTextHex = "#969CA8",
+                    outlineHex = "#262A32",
+                    cornerRadiusDp = 6,
                     isDark = true
+                ),
+                extraWidgets = listOf(
+                    PluginWidgetSpec("w_corn_forge", "Forge & Аддоны", "Каталог дополнений и ресурс-паков.", "#D4A03E", "forge"),
+                    PluginWidgetSpec("w_corn_voice", "Voice Chat", "Голосовые комнаты и микрофон.", "#8C93A0", "voice")
+                ),
+                quickMenuActions = listOf(
+                    PluginMenuActionSpec("qa_corn_cps", "Reset CPS", "reset_cps"),
+                    PluginMenuActionSpec("qa_corn_timer", "Start/Pause Timer", "toggle_timer"),
+                    PluginMenuActionSpec("qa_corn_mute", "Toggle Mic", "toggle_mute")
                 )
             ),
             sizeLabel = "2 KB"
         ),
         PluginCatalogItem(
             manifest = PluginManifest(
-                id = "bcl.theme.deep_ocean",
-                name = "Deep Prismarine Theme",
+                id = "corn.preset.pvp_compact",
+                name = "Corn PvP Quick Bar",
                 version = "1.0.0",
                 apiVersion = 1,
-                author = "BedrockCraft Team",
-                description = "Cool deep-slate ocean monument palette with crisp teal and emerald accents.",
-                type = LauncherPluginType.THEME,
-                permissions = listOf(PluginPermission.THEME_OVERRIDE),
-                iconHex = "#38BDF8",
-                themeTokens = CustomThemeTokens(
-                    id = "deep_prismarine",
-                    name = "Deep Prismarine",
-                    primaryHex = "#2DD4BF",
-                    secondaryHex = "#38BDF8",
-                    bgHex = "#0B1117",
-                    surfaceHex = "#111A24",
-                    surfaceHighHex = "#192634",
-                    textHex = "#ECF4FA",
-                    mutedTextHex = "#8FA6BC",
-                    outlineHex = "#243649",
-                    cornerRadiusDp = 16,
-                    isDark = true
+                author = "SeamedCorn17140",
+                description = "Быстрые действия для PvP (сброс CPS, таймер, микрофон) и переход к производительности.",
+                type = LauncherPluginType.MENU,
+                permissions = listOf(PluginPermission.HOME_WIDGET, PluginPermission.QUICK_MENU, PluginPermission.HUD_PRESET),
+                iconHex = "#D4A03E",
+                hudPresetName = "PvP",
+                homeBannerText = "PvP Quick Bar активен",
+                extraWidgets = listOf(
+                    PluginWidgetSpec("w_pvp_perf", "PvP Профиль", "Производительность и настройки графики.", "#D4A03E", "performance")
+                ),
+                quickMenuActions = listOf(
+                    PluginMenuActionSpec("qa_pvp_cps", "Reset CPS", "reset_cps"),
+                    PluginMenuActionSpec("qa_pvp_timer", "Timer Toggle", "toggle_timer"),
+                    PluginMenuActionSpec("qa_pvp_mute", "Mute Mic", "toggle_mute")
                 )
             ),
             sizeLabel = "2 KB"
         ),
         PluginCatalogItem(
             manifest = PluginManifest(
-                id = "bcl.ui.compact_banner",
-                name = "Compact Status Banner",
+                id = "bcl.theme.graphite_slate",
+                name = "Graphite Slate Theme",
                 version = "1.1.0",
                 apiVersion = 1,
-                author = "BedrockCraft Team",
-                description = "Adds a clean top status banner & quick shortcuts card on the Home screen.",
-                type = LauncherPluginType.UI,
-                permissions = listOf(PluginPermission.HOME_WIDGET),
-                iconHex = "#2EC46A",
-                homeBannerText = "BedrockCraft Stage 3 • Forge & In-Game Menu Ready",
-                extraWidgets = listOf(
-                    PluginWidgetSpec(
-                        id = "w_forge_quick",
-                        title = "Forge Quick Access",
-                        body = "Browse open-source Bedrock add-ons, textures, UI packs, and updates.",
-                        accentHex = "#2EC46A",
-                        targetRoute = "forge"
-                    )
+                author = "Corn Launcher",
+                description = "Нейтральная графитовая тема с минимальным контрастным акцентом.",
+                type = LauncherPluginType.THEME,
+                permissions = listOf(PluginPermission.THEME_OVERRIDE),
+                iconHex = "#7A8CA5",
+                themeTokens = CustomThemeTokens(
+                    id = "graphite_slate",
+                    name = "Graphite Slate",
+                    primaryHex = "#7A8CA5",
+                    secondaryHex = "#5A6577",
+                    bgHex = "#0D0E11",
+                    surfaceHex = "#14161A",
+                    surfaceHighHex = "#1B1E24",
+                    textHex = "#E5E7EB",
+                    mutedTextHex = "#9299A6",
+                    outlineHex = "#252932",
+                    cornerRadiusDp = 6,
+                    isDark = true
                 )
-            ),
-            sizeLabel = "3 KB"
-        ),
-        PluginCatalogItem(
-            manifest = PluginManifest(
-                id = "bcl.widget.voice_check",
-                name = "Squad Voice Widget",
-                version = "1.0.0",
-                apiVersion = 1,
-                author = "BedrockCraft Team",
-                description = "Home widget linking straight to active WebRTC rooms and overlay controls.",
-                type = LauncherPluginType.WIDGET,
-                permissions = listOf(PluginPermission.HOME_WIDGET, PluginPermission.VOICE_STATUS),
-                iconHex = "#319795",
-                extraWidgets = listOf(
-                    PluginWidgetSpec(
-                        id = "w_voice_hub",
-                        title = "Voice Chat Ready",
-                        body = "Join a room or toggle Push-to-Talk & floating controls over Minecraft.",
-                        accentHex = "#319795",
-                        targetRoute = "voice"
-                    )
-                )
-            ),
-            sizeLabel = "2 KB"
-        ),
-        PluginCatalogItem(
-            manifest = PluginManifest(
-                id = "bcl.menu.esports_quick",
-                name = "Quick Match Actions",
-                version = "1.0.0",
-                apiVersion = 1,
-                author = "BedrockCraft Team",
-                description = "Adds extra quick shortcuts to the floating In-Game Menu (Reset CPS, Timer, Mute).",
-                type = LauncherPluginType.MENU,
-                permissions = listOf(PluginPermission.QUICK_MENU),
-                iconHex = "#6366F1",
-                quickMenuActions = listOf(
-                    PluginMenuActionSpec("qa_cps", "Reset CPS", "reset_cps"),
-                    PluginMenuActionSpec("qa_timer", "Start/Pause Timer", "toggle_timer"),
-                    PluginMenuActionSpec("qa_mute", "Toggle Mic", "toggle_mute")
-                )
-            ),
-            sizeLabel = "2 KB"
-        ),
-        PluginCatalogItem(
-            manifest = PluginManifest(
-                id = "bcl.integration.mojang_samples",
-                name = "Mojang Official Catalog Connector",
-                version = "1.0.0",
-                apiVersion = 1,
-                author = "BedrockCraft Team",
-                description = "Documents verified public GitHub Bedrock release feeds for the Forge catalog.",
-                type = LauncherPluginType.INTEGRATION,
-                permissions = listOf(PluginPermission.CATALOG_FEED),
-                iconHex = "#5CA8DC",
-                catalogFeedUrl = "https://api.github.com/repos/Mojang/bedrock-samples/releases/latest"
             ),
             sizeLabel = "2 KB"
         ),
@@ -177,139 +144,323 @@ object PluginStore {
                 name = "Device Diagnostics Widget",
                 version = "1.0.0",
                 apiVersion = 1,
-                author = "BedrockCraft Team",
-                description = "Adds a Home card jumping to honest OS RAM/CPU/Thermal monitoring.",
+                author = "Corn Launcher",
+                description = "Карточка быстрого перехода к мониторингу RAM, CPU и температуры.",
                 type = LauncherPluginType.UTILITY,
                 permissions = listOf(PluginPermission.HOME_WIDGET, PluginPermission.READ_SYSTEM_METRICS),
-                iconHex = "#22A959",
+                iconHex = "#C78D2E",
                 extraWidgets = listOf(
-                    PluginWidgetSpec(
-                        id = "w_perf_diag",
-                        title = "Performance & HUD",
-                        body = "Inspect real Android RAM, heap, thermal status, and options.txt presets.",
-                        accentHex = "#22A959",
-                        targetRoute = "performance"
-                    )
+                    PluginWidgetSpec("w_perf_diag", "Диагностика", "Реальные показатели RAM, heap и options.txt.", "#C78D2E", "performance")
                 )
             ),
             sizeLabel = "2 KB"
+        ),
+        PluginCatalogItem(
+            manifest = PluginManifest(
+                id = "bcl.integration.mojang_samples",
+                name = "Mojang Samples Feed",
+                version = "1.0.0",
+                apiVersion = 1,
+                author = "Corn Launcher",
+                description = "Ссылка на официальный публичный репозиторий Mojang/bedrock-samples.",
+                type = LauncherPluginType.INTEGRATION,
+                permissions = listOf(PluginPermission.CATALOG_FEED),
+                iconHex = "#6B8EAE",
+                catalogFeedUrl = "https://api.github.com/repos/Mojang/bedrock-samples/releases/latest"
+            ),
+            sizeLabel = "1 KB"
         )
     )
 
-    fun loadInstalled(context: Context): List<InstalledPlugin> {
-        val file = File(context.filesDir, PLUGINS_FILE)
-        if (!file.exists()) return emptyList()
-        return runCatching {
-            val type = object : TypeToken<List<InstalledPlugin>>() {}.type
-            gson.fromJson<List<InstalledPlugin>>(file.readText(StandardCharsets.UTF_8), type) ?: emptyList()
-        }.getOrDefault(emptyList())
+    // ---- Thread-safe atomic file helpers ----
+
+    private fun writeAtomic(file: File, content: String) {
+        file.parentFile?.mkdirs()
+        val tmp = File(file.parentFile, "${file.name}.${Thread.currentThread().id}.tmp")
+        val bak = File(file.parentFile, "${file.name}.bak")
+        tmp.writeText(content, StandardCharsets.UTF_8)
+        if (file.exists()) {
+            runCatching { file.copyTo(bak, overwrite = true) }
+        }
+        if (!tmp.renameTo(file)) {
+            file.writeText(content, StandardCharsets.UTF_8)
+            tmp.delete()
+        }
     }
 
-    fun saveInstalled(context: Context, list: List<InstalledPlugin>) {
-        val file = File(context.filesDir, PLUGINS_FILE)
-        val tmp = File(file.parentFile, "$PLUGINS_FILE.tmp")
-        tmp.writeText(gson.toJson(list), StandardCharsets.UTF_8)
-        tmp.renameTo(file)
+    private fun sanitizeHex(raw: String?, fallback: String): String {
+        val clean = raw?.trim().orEmpty()
+        return if (HEX_REGEX.matches(clean)) clean.uppercase(Locale.ROOT) else fallback
     }
 
-    fun validateManifest(manifest: PluginManifest): Result<PluginManifest> = runCatching {
-        require(manifest.id.isNotBlank() && manifest.id.length <= 64) { "Invalid plugin id" }
-        require(Regex("^[a-zA-Z0-9._-]+$").matches(manifest.id)) {
-            "Plugin id may only contain letters, digits, '.', '_', '-'"
+    // ---- Null-safe constructor-based sanitizers (prevents Gson Kotlin NPEs) ----
+
+    @Suppress("USELESS_ELVIS", "SENSELESS_COMPARISON")
+    fun sanitizeTheme(raw: CustomThemeTokens): CustomThemeTokens {
+        val safeId = (raw.id as String?)?.trim()?.takeIf { it.isNotBlank() } ?: "custom_theme"
+        val safeName = (raw.name as String?)?.trim()?.take(40)?.takeIf { it.isNotBlank() } ?: "Custom Theme"
+        return CustomThemeTokens(
+            id = safeId,
+            name = safeName,
+            primaryHex = sanitizeHex(raw.primaryHex as String?, "#D4A03E"),
+            secondaryHex = sanitizeHex(raw.secondaryHex as String?, "#8C93A0"),
+            bgHex = sanitizeHex(raw.bgHex as String?, "#0E0F12"),
+            surfaceHex = sanitizeHex(raw.surfaceHex as String?, "#15171B"),
+            surfaceHighHex = sanitizeHex(raw.surfaceHighHex as String?, "#1C1F25"),
+            textHex = sanitizeHex(raw.textHex as String?, "#E8EAEE"),
+            mutedTextHex = sanitizeHex(raw.mutedTextHex as String?, "#969CA8"),
+            outlineHex = sanitizeHex(raw.outlineHex as String?, "#262A32"),
+            cornerRadiusDp = (if (raw.cornerRadiusDp <= 0) 6 else raw.cornerRadiusDp).coerceIn(2, 16),
+            isDark = raw.isDark
+        )
+    }
+
+    @Suppress("USELESS_ELVIS", "SENSELESS_COMPARISON")
+    fun validateManifest(raw: PluginManifest): Result<PluginManifest> = runCatching {
+        val id = (raw.id as String?)?.trim().orEmpty()
+        require(id.isNotBlank() && ID_REGEX.matches(id)) {
+            "Некорректный id плагина '$id' (допустимы a-z, 0-9, '.', '_', '-', 2–64 символа)"
         }
-        require(manifest.name.isNotBlank() && manifest.name.length <= 60) { "Invalid plugin name" }
-        require(manifest.version.isNotBlank() && manifest.version.length <= 24) { "Invalid version" }
-        require(manifest.apiVersion == SUPPORTED_PLUGIN_API_VERSION) {
-            "Incompatible plugin API v${manifest.apiVersion} (launcher supports API v$SUPPORTED_PLUGIN_API_VERSION)"
+        require(!id.contains("..") && !id.contains('/') && !id.contains('\\')) {
+            "Запрещённый путь в id плагина"
         }
-        manifest.catalogFeedUrl?.let { url ->
-            require(url.startsWith("https://")) { "Catalog feed URL must use HTTPS" }
+        val name = (raw.name as String?)?.trim().orEmpty()
+        require(name.isNotBlank() && name.length <= 60) { "Некорректное название плагина (1–60 символов)" }
+        val version = (raw.version as String?)?.trim().orEmpty()
+        require(version.isNotBlank() && version.length <= 24) { "Некорректная версия плагина" }
+        require(raw.apiVersion == SUPPORTED_PLUGIN_API_VERSION) {
+            "Несовместимая версия API v${raw.apiVersion} (лаунчер поддерживает API v$SUPPORTED_PLUGIN_API_VERSION)"
         }
-        manifest.themeTokens?.let { t ->
-            validateTheme(t).getOrThrow()
+        val entry = (raw.entryPoint as String?)?.trim()?.takeIf { it.isNotBlank() }
+        if (entry != null) {
+            require(!entry.contains("..") && !entry.startsWith('/') && !entry.contains('\\')) {
+                "Обнаружен небезопасный путь entryPoint"
+            }
         }
-        manifest.copy(
-            extraWidgets = manifest.extraWidgets.take(4).map {
-                it.copy(
-                    title = it.title.take(48),
-                    body = it.body.take(140),
-                    accentHex = sanitizeHex(it.accentHex, "#2EC46A")
+        val feedUrl = (raw.catalogFeedUrl as String?)?.trim()?.takeIf { it.isNotBlank() }
+        if (feedUrl != null) {
+            require(feedUrl.startsWith("https://")) { "URL каталога обязан использовать HTTPS" }
+        }
+        val homeUrl = (raw.homepageUrl as String?)?.trim()?.takeIf { it.isNotBlank() }
+        if (homeUrl != null) {
+            require(homeUrl.startsWith("https://")) { "homepageUrl обязан использовать HTTPS" }
+        }
+        val safeDeps = (raw.dependencies as List<String>?)
+            ?.filterNotNull()
+            ?.map { it.trim() }
+            ?.filter { it.isNotBlank() }
+            ?.onEach { dep -> require(ID_REGEX.matches(dep)) { "Некорректная зависимость: $dep" } }
+            ?.distinct()
+            ?.take(8)
+            ?: emptyList()
+        val safeType = (raw.type as LauncherPluginType?) ?: LauncherPluginType.WIDGET
+        val safeAuthor = (raw.author as String?)?.trim()?.take(48)?.ifBlank { "Unknown" } ?: "Unknown"
+        val safeDesc = (raw.description as String?)?.trim()?.take(280).orEmpty()
+        val safeMinVer = (raw.minLauncherVersion as String?)?.trim()?.take(24)?.ifBlank { "3.0.0" } ?: "3.0.0"
+        val safePerms = (raw.permissions as List<PluginPermission>?)?.filterNotNull()?.distinct() ?: emptyList()
+        val safeWidgets = (raw.extraWidgets as List<PluginWidgetSpec>?)
+            ?.filterNotNull()
+            ?.take(4)
+            ?.mapIndexed { idx, w ->
+                val route = (w.targetRoute as String?)?.trim()?.lowercase(Locale.ROOT)?.takeIf { it in ALLOWED_ROUTES }
+                PluginWidgetSpec(
+                    id = (w.id as String?)?.trim()?.takeIf { it.isNotBlank() } ?: "w_$idx",
+                    title = (w.title as String?)?.trim()?.take(48)?.ifBlank { "Widget" } ?: "Widget",
+                    body = (w.body as String?)?.trim()?.take(140).orEmpty(),
+                    accentHex = sanitizeHex(w.accentHex as String?, "#D4A03E"),
+                    targetRoute = route
                 )
-            },
-            quickMenuActions = manifest.quickMenuActions.take(6).map {
-                it.copy(label = it.label.take(28))
-            },
-            homeBannerText = manifest.homeBannerText?.take(96),
-            iconHex = sanitizeHex(manifest.iconHex, "#319795")
+            } ?: emptyList()
+        val safeActions = (raw.quickMenuActions as List<PluginMenuActionSpec>?)
+            ?.filterNotNull()
+            ?.take(6)
+            ?.mapIndexedNotNull { idx, a ->
+                val act = (a.action as String?)?.trim()?.lowercase(Locale.ROOT).orEmpty()
+                if (act !in ALLOWED_ACTIONS) return@mapIndexedNotNull null
+                PluginMenuActionSpec(
+                    id = (a.id as String?)?.trim()?.takeIf { it.isNotBlank() } ?: "qa_$idx",
+                    label = (a.label as String?)?.trim()?.take(28)?.ifBlank { act } ?: act,
+                    action = act
+                )
+            } ?: emptyList()
+        val safeTheme = (raw.themeTokens as CustomThemeTokens?)?.let { sanitizeTheme(it) }
+
+        PluginManifest(
+            id = id,
+            name = name,
+            version = version,
+            apiVersion = raw.apiVersion,
+            author = safeAuthor,
+            description = safeDesc,
+            type = safeType,
+            permissions = safePerms,
+            iconHex = sanitizeHex(raw.iconHex as String?, "#D4A03E"),
+            minLauncherVersion = safeMinVer,
+            homepageUrl = homeUrl,
+            themeTokens = safeTheme,
+            homeBannerText = (raw.homeBannerText as String?)?.trim()?.take(96)?.ifBlank { null },
+            extraWidgets = safeWidgets,
+            quickMenuActions = safeActions,
+            catalogFeedUrl = feedUrl,
+            hudPresetName = (raw.hudPresetName as String?)?.trim()?.take(32)?.ifBlank { null },
+            entryPoint = entry,
+            dependencies = safeDeps
         )
     }
 
     fun validateTheme(theme: CustomThemeTokens): Result<CustomThemeTokens> = runCatching {
-        require(theme.id.isNotBlank()) { "Theme id is required" }
-        require(theme.name.isNotBlank() && theme.name.length <= 40) { "Theme name is required (max 40 chars)" }
-        theme.copy(
-            primaryHex = sanitizeHex(theme.primaryHex, "#2EC46A"),
-            secondaryHex = sanitizeHex(theme.secondaryHex, "#319795"),
-            bgHex = sanitizeHex(theme.bgHex, "#101214"),
-            surfaceHex = sanitizeHex(theme.surfaceHex, "#171A1E"),
-            surfaceHighHex = sanitizeHex(theme.surfaceHighHex, "#20242A"),
-            textHex = sanitizeHex(theme.textHex, "#F1F3F5"),
-            mutedTextHex = sanitizeHex(theme.mutedTextHex, "#949CA8"),
-            outlineHex = sanitizeHex(theme.outlineHex, "#2C323B"),
-            cornerRadiusDp = theme.cornerRadiusDp.coerceIn(4, 24)
+        val safeId = (theme.id as String?)?.trim().orEmpty()
+        val safeName = (theme.name as String?)?.trim().orEmpty()
+        require(safeId.isNotBlank()) { "Theme id is required" }
+        require(safeName.isNotBlank() && safeName.length <= 40) { "Theme name is required (max 40 chars)" }
+        sanitizeTheme(theme)
+    }
+
+    @Suppress("USELESS_ELVIS", "SENSELESS_COMPARISON")
+    private fun sanitizeInstalled(raw: InstalledPlugin): InstalledPlugin? {
+        val rawManifest = raw.manifest as PluginManifest? ?: return null
+        val validManifest = validateManifest(rawManifest).getOrNull() ?: return null
+        val safeGranted = (raw.grantedPermissions as Set<PluginPermission>?)
+            ?.filterNotNull()
+            ?.intersect(validManifest.permissions.toSet())
+            ?: emptySet()
+        return InstalledPlugin(
+            manifest = validManifest,
+            enabled = raw.enabled && !raw.safeModeDisabled,
+            grantedPermissions = safeGranted,
+            source = (raw.source as String?)?.takeIf { it.isNotBlank() } ?: "local_import",
+            installedAt = if (raw.installedAt <= 0L) System.currentTimeMillis() else raw.installedAt,
+            lastError = raw.lastError,
+            crashCount = raw.crashCount.coerceAtLeast(0),
+            safeModeDisabled = raw.safeModeDisabled,
+            latestVersion = raw.latestVersion
         )
     }
 
-    private fun sanitizeHex(raw: String, fallback: String): String =
-        if (HEX_REGEX.matches(raw.trim())) raw.trim().uppercase() else fallback
+    // ---- Installed plugin store ----
+
+    fun loadInstalled(context: Context): List<InstalledPlugin> = synchronized(lock) {
+        val appCtx = context.applicationContext
+        val file = File(appCtx.filesDir, PLUGINS_FILE)
+        val bak = File(appCtx.filesDir, "$PLUGINS_FILE.bak")
+        if (!file.exists() && !bak.exists()) return emptyList()
+
+        fun readFile(target: File): List<InstalledPlugin>? = runCatching {
+            if (!target.exists()) return@runCatching null
+            val type = object : TypeToken<List<InstalledPlugin>>() {}.type
+            gson.fromJson<List<InstalledPlugin>>(target.readText(StandardCharsets.UTF_8), type)
+                ?.filterNotNull()
+                ?.mapNotNull { sanitizeInstalled(it) }
+        }.onFailure { err ->
+            appendErrorLog(appCtx, "system", "load_installed", err.message ?: "Corrupted plugins JSON", err)
+        }.getOrNull()
+
+        return readFile(file) ?: readFile(bak) ?: emptyList()
+    }
+
+    fun saveInstalled(context: Context, list: List<InstalledPlugin>) = synchronized(lock) {
+        val appCtx = context.applicationContext
+        val file = File(appCtx.filesDir, PLUGINS_FILE)
+        val clean = list.mapNotNull { sanitizeInstalled(it) }
+        writeAtomic(file, gson.toJson(clean))
+    }
 
     fun installFromCatalog(context: Context, manifest: PluginManifest): Result<List<InstalledPlugin>> = runCatching {
         val valid = validateManifest(manifest).getOrThrow()
-        val list = loadInstalled(context).toMutableList()
-        val idx = list.indexOfFirst { it.manifest.id == valid.id }
-        val entry = InstalledPlugin(
-            manifest = valid,
-            enabled = true,
-            grantedPermissions = valid.permissions.toSet(),
-            source = "catalog",
-            installedAt = System.currentTimeMillis()
-        )
-        if (idx >= 0) list[idx] = entry else list.add(entry)
-        saveInstalled(context, list)
-        list
+        synchronized(lock) {
+            val list = loadInstalled(context).toMutableList()
+            val idx = list.indexOfFirst { it.manifest.id == valid.id }
+            val entry = InstalledPlugin(
+                manifest = valid,
+                enabled = true,
+                grantedPermissions = valid.permissions.toSet(),
+                source = "catalog",
+                installedAt = System.currentTimeMillis(),
+                crashCount = 0,
+                safeModeDisabled = false
+            )
+            if (idx >= 0) list[idx] = entry else list.add(entry)
+            saveInstalled(context, list)
+            list
+        }
+    }
+
+    fun installBuiltManifest(context: Context, manifest: PluginManifest, enableNow: Boolean = true): Result<InstalledPlugin> = runCatching {
+        val valid = validateManifest(manifest).getOrThrow()
+        synchronized(lock) {
+            val entry = InstalledPlugin(
+                manifest = valid,
+                enabled = enableNow,
+                grantedPermissions = if (enableNow) valid.permissions.toSet() else emptySet(),
+                source = "builder",
+                installedAt = System.currentTimeMillis(),
+                crashCount = 0,
+                safeModeDisabled = false
+            )
+            val list = loadInstalled(context).toMutableList()
+            val idx = list.indexOfFirst { it.manifest.id == valid.id }
+            if (idx >= 0) list[idx] = entry else list.add(entry)
+            saveInstalled(context, list)
+            entry
+        }
     }
 
     fun importFromUri(context: Context, uri: Uri): Result<InstalledPlugin> = runCatching {
-        val raw = context.contentResolver.openInputStream(uri)?.use { ins ->
+        val appCtx = context.applicationContext
+        val raw = appCtx.contentResolver.openInputStream(uri)?.use { ins ->
             val bytes = ins.readBytes()
-            require(bytes.size <= 256 * 1024) { "Plugin manifest exceeds 256 KB safety limit" }
+            require(bytes.isNotEmpty()) { "Выбран пустой файл" }
+            require(bytes.size <= MAX_MANIFEST_BYTES) { "Манифест плагина превышает лимит 256 KB" }
             String(bytes, StandardCharsets.UTF_8)
-        } ?: throw IllegalStateException("Cannot read selected plugin file")
+        } ?: throw IllegalStateException("Не удалось прочитать выбранный файл")
         val trimmed = raw.trimStart('\uFEFF').trim()
-        require(trimmed.startsWith("{")) { "Only declarative JSON plugin manifests (.cornplug / .bclplugin.json / .json) are accepted" }
+        require(trimmed.startsWith("{")) {
+            "Поддерживаются только декларативные JSON-плагины ($PLUGIN_EXTENSION / .bclplugin.json / .json)"
+        }
         val parsed = gson.fromJson(trimmed, PluginManifest::class.java)
-            ?: throw IllegalArgumentException("Malformed plugin JSON")
+            ?: throw IllegalArgumentException("Повреждённый JSON плагина")
         val valid = validateManifest(parsed).getOrThrow()
-        val installed = InstalledPlugin(
-            manifest = valid,
-            enabled = false, // Disabled by default until user reviews & grants permissions
-            grantedPermissions = emptySet(),
-            source = "local_import",
-            installedAt = System.currentTimeMillis()
-        )
-        val list = loadInstalled(context).toMutableList()
-        val idx = list.indexOfFirst { it.manifest.id == valid.id }
-        if (idx >= 0) list[idx] = installed else list.add(installed)
-        saveInstalled(context, list)
-        installed
+
+        synchronized(lock) {
+            val existing = loadInstalled(appCtx).toMutableList()
+            // Atomic dependency notice check (soft check: do not crash, record error clearly if missing)
+            val installedIds = existing.map { it.manifest.id }.toSet()
+            val missingDeps = valid.dependencies.filter { it !in installedIds }
+            val installed = InstalledPlugin(
+                manifest = valid,
+                enabled = false, // Disabled until user reviews & grants permissions
+                grantedPermissions = emptySet(),
+                source = "local_import",
+                installedAt = System.currentTimeMillis(),
+                lastError = if (missingDeps.isNotEmpty()) "Не установлены зависимости: ${missingDeps.joinToString()}" else null
+            )
+            val idx = existing.indexOfFirst { it.manifest.id == valid.id }
+            if (idx >= 0) existing[idx] = installed else existing.add(installed)
+            saveInstalled(appCtx, existing)
+            installed
+        }
+    }.onFailure { err ->
+        appendErrorLog(context.applicationContext, "import", "import_uri", err.message ?: "Import failed", err)
     }
 
-    fun toggleEnabled(context: Context, pluginId: String, enabled: Boolean): List<InstalledPlugin> {
+    fun toggleEnabled(context: Context, pluginId: String, enabled: Boolean): List<InstalledPlugin> = synchronized(lock) {
         val list = loadInstalled(context).map {
-            if (it.manifest.id == pluginId) it.copy(enabled = enabled, safeModeDisabled = false) else it
+            if (it.manifest.id == pluginId) {
+                InstalledPlugin(
+                    manifest = it.manifest,
+                    enabled = enabled,
+                    grantedPermissions = it.grantedPermissions,
+                    source = it.source,
+                    installedAt = it.installedAt,
+                    lastError = if (enabled) null else it.lastError,
+                    crashCount = if (enabled) 0 else it.crashCount,
+                    safeModeDisabled = false,
+                    latestVersion = it.latestVersion
+                )
+            } else it
         }
         saveInstalled(context, list)
-        return list
+        list
     }
 
     fun updatePermission(
@@ -317,7 +468,7 @@ object PluginStore {
         pluginId: String,
         permission: PluginPermission,
         granted: Boolean
-    ): List<InstalledPlugin> {
+    ): List<InstalledPlugin> = synchronized(lock) {
         val list = loadInstalled(context).map { p ->
             if (p.manifest.id == pluginId) {
                 val set = p.grantedPermissions.toMutableSet()
@@ -326,80 +477,140 @@ object PluginStore {
             } else p
         }
         saveInstalled(context, list)
-        return list
+        list
     }
 
-    fun recordErrorAndDisable(context: Context, pluginId: String, error: String): List<InstalledPlugin> {
+    fun recordErrorAndDisable(
+        context: Context,
+        pluginId: String,
+        error: String,
+        stage: String = "runtime",
+        throwable: Throwable? = null
+    ): List<InstalledPlugin> = synchronized(lock) {
+        appendErrorLog(context.applicationContext, pluginId, stage, error, throwable)
         val list = loadInstalled(context).map { p ->
             if (p.manifest.id == pluginId) {
-                p.copy(enabled = false, safeModeDisabled = true, lastError = error.take(240))
+                p.copy(
+                    enabled = false,
+                    safeModeDisabled = true,
+                    crashCount = p.crashCount + 1,
+                    lastError = error.take(240)
+                )
             } else p
         }
         saveInstalled(context, list)
-        return list
+        list
     }
 
-    fun uninstall(context: Context, pluginId: String): List<InstalledPlugin> {
+    fun uninstall(context: Context, pluginId: String): List<InstalledPlugin> = synchronized(lock) {
         val list = loadInstalled(context).filterNot { it.manifest.id == pluginId }
         saveInstalled(context, list)
-        return list
+        list
+    }
+
+    fun exportManifestJson(manifest: PluginManifest): String = gson.toJson(validateManifest(manifest).getOrThrow())
+
+    // ---- Global Safe Mode & Persistent Error Journal ----
+
+    fun isSafeMode(context: Context): Boolean = synchronized(lock) {
+        runCatching {
+            File(context.applicationContext.filesDir, SAFE_MODE_FILE).exists()
+        }.getOrDefault(false)
+    }
+
+    fun setSafeMode(context: Context, enabled: Boolean) = synchronized(lock) {
+        val f = File(context.applicationContext.filesDir, SAFE_MODE_FILE)
+        if (enabled) runCatching { f.writeText("1", StandardCharsets.UTF_8) }
+        else runCatching { f.delete() }
+    }
+
+    fun appendErrorLog(
+        context: Context,
+        pluginId: String,
+        stage: String,
+        message: String,
+        throwable: Throwable? = null
+    ) = synchronized(lock) {
+        runCatching {
+            val f = File(context.applicationContext.filesDir, ERROR_LOG_FILE)
+            val ts = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
+            val trace = throwable?.stackTraceToString()?.take(600)?.let { "\n$it" }.orEmpty()
+            val entry = "[$ts] plugin=$pluginId stage=$stage error=$message$trace\n---\n"
+            val existing = if (f.exists()) f.readText(StandardCharsets.UTF_8).takeLast(12_000) else ""
+            f.writeText(existing + entry, StandardCharsets.UTF_8)
+        }
+    }
+
+    fun readErrorLog(context: Context): String = synchronized(lock) {
+        runCatching {
+            val f = File(context.applicationContext.filesDir, ERROR_LOG_FILE)
+            if (f.exists()) f.readText(StandardCharsets.UTF_8) else ""
+        }.getOrDefault("")
+    }
+
+    fun clearErrorLog(context: Context) = synchronized(lock) {
+        runCatching { File(context.applicationContext.filesDir, ERROR_LOG_FILE).delete() }
     }
 
     // ---- Custom Theme Builder Persistence ----
 
-    fun loadCustomThemes(context: Context): List<CustomThemeTokens> {
-        val file = File(context.filesDir, CUSTOM_THEMES_FILE)
+    fun loadCustomThemes(context: Context): List<CustomThemeTokens> = synchronized(lock) {
+        val file = File(context.applicationContext.filesDir, CUSTOM_THEMES_FILE)
         if (!file.exists()) return emptyList()
         return runCatching {
             val type = object : TypeToken<List<CustomThemeTokens>>() {}.type
-            gson.fromJson<List<CustomThemeTokens>>(file.readText(StandardCharsets.UTF_8), type) ?: emptyList()
+            gson.fromJson<List<CustomThemeTokens>>(file.readText(StandardCharsets.UTF_8), type)
+                ?.filterNotNull()
+                ?.map { sanitizeTheme(it) }
+                ?: emptyList()
         }.getOrDefault(emptyList())
     }
 
     fun saveCustomTheme(context: Context, theme: CustomThemeTokens): Result<List<CustomThemeTokens>> = runCatching {
         val valid = validateTheme(theme).getOrThrow()
-        val list = loadCustomThemes(context).toMutableList()
-        val idx = list.indexOfFirst { it.id == valid.id }
-        if (idx >= 0) list[idx] = valid else list.add(valid)
-        File(context.filesDir, CUSTOM_THEMES_FILE).writeText(gson.toJson(list), StandardCharsets.UTF_8)
-        list
+        synchronized(lock) {
+            val list = loadCustomThemes(context).toMutableList()
+            val idx = list.indexOfFirst { it.id == valid.id }
+            if (idx >= 0) list[idx] = valid else list.add(valid)
+            writeAtomic(File(context.applicationContext.filesDir, CUSTOM_THEMES_FILE), gson.toJson(list))
+            list
+        }
     }
 
-    fun deleteCustomTheme(context: Context, themeId: String): List<CustomThemeTokens> {
+    fun deleteCustomTheme(context: Context, themeId: String): List<CustomThemeTokens> = synchronized(lock) {
         val list = loadCustomThemes(context).filterNot { it.id == themeId }
-        File(context.filesDir, CUSTOM_THEMES_FILE).writeText(gson.toJson(list), StandardCharsets.UTF_8)
+        writeAtomic(File(context.applicationContext.filesDir, CUSTOM_THEMES_FILE), gson.toJson(list))
         if (readActiveThemeId(context) == themeId) {
             saveActiveThemeId(context, null)
         }
-        return list
+        list
     }
 
-    fun readActiveThemeId(context: Context): String? = runCatching {
-        val f = File(context.filesDir, ACTIVE_THEME_FILE)
-        if (f.exists()) f.readText(StandardCharsets.UTF_8).trim().ifBlank { null } else null
-    }.getOrNull()
+    fun readActiveThemeId(context: Context): String? = synchronized(lock) {
+        runCatching {
+            val f = File(context.applicationContext.filesDir, ACTIVE_THEME_FILE)
+            if (f.exists()) f.readText(StandardCharsets.UTF_8).trim().ifBlank { null } else null
+        }.getOrNull()
+    }
 
-    fun saveActiveThemeId(context: Context, themeId: String?) {
-        val f = File(context.filesDir, ACTIVE_THEME_FILE)
-        if (themeId.isNullOrBlank()) {
-            f.delete()
-        } else {
-            f.writeText(themeId.trim(), StandardCharsets.UTF_8)
-        }
+    fun saveActiveThemeId(context: Context, themeId: String?) = synchronized(lock) {
+        val f = File(context.applicationContext.filesDir, ACTIVE_THEME_FILE)
+        if (themeId.isNullOrBlank()) f.delete() else f.writeText(themeId.trim(), StandardCharsets.UTF_8)
     }
 
     fun exportThemeAsPluginJson(theme: CustomThemeTokens): String {
+        val clean = sanitizeTheme(theme)
         val manifest = PluginManifest(
-            id = "custom.theme.${theme.id.lowercase().replace(Regex("[^a-z0-9_-]"), "_")}",
-            name = "${theme.name} Theme",
+            id = "custom.theme.${clean.id.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9_-]"), "_")}",
+            name = "${clean.name} Theme",
             version = "1.0.0",
             apiVersion = SUPPORTED_PLUGIN_API_VERSION,
             author = "User",
-            description = "Custom BedrockCraft Launcher theme exported from Theme Builder.",
+            description = "Custom Corn Launcher theme exported from Theme Builder.",
             type = LauncherPluginType.THEME,
             permissions = listOf(PluginPermission.THEME_OVERRIDE),
-            iconHex = theme.primaryHex,
-            themeTokens = theme
+            iconHex = clean.primaryHex,
+            themeTokens = clean
         )
         return gson.toJson(manifest)
     }

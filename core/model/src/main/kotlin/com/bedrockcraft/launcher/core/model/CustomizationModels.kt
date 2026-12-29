@@ -59,9 +59,29 @@ enum class HudShapeType(val label: String) {
     LINE("Line")
 }
 
+enum class HudAnchor(val label: String, val ax: Float, val ay: Float) {
+    TOP_LEFT("TL", 0f, 0f),
+    TOP_CENTER("TC", 0.5f, 0f),
+    TOP_RIGHT("TR", 1f, 0f),
+    CENTER_LEFT("CL", 0f, 0.5f),
+    CENTER("C", 0.5f, 0.5f),
+    CENTER_RIGHT("CR", 1f, 0.5f),
+    BOTTOM_LEFT("BL", 0f, 1f),
+    BOTTOM_CENTER("BC", 0.5f, 1f),
+    BOTTOM_RIGHT("BR", 1f, 1f)
+}
+
+enum class HudWidgetStyle(val label: String) {
+    BADGE("Badge"),
+    TEXT_ONLY("Text"),
+    MINIMAL("Minimal")
+}
+
 enum class HudWidgetType(val label: String, val shortTag: String) {
     FPS("FPS Counter", "FPS"),
     CPS("CPS Counter", "CPS"),
+    BATTERY("Battery", "BAT"),
+    RAM("RAM Usage", "RAM"),
     COORDS("Coordinates", "XYZ"),
     PING("Ping Monitor", "PING"),
     TIMER("Timer", "TIME"),
@@ -78,26 +98,32 @@ data class HudWidgetConfig(
     val type: HudWidgetType,
     val label: String,
     val enabled: Boolean = true,
+    val anchor: HudAnchor = HudAnchor.TOP_LEFT,
     val xFraction: Float = 0.04f,
     val yFraction: Float = 0.08f,
     val widthDp: Int = 92,
     val heightDp: Int = 34,
     val scale: Float = 1.0f,
+    val scaleX: Float = 1.0f,
+    val scaleY: Float = 1.0f,
+    val lockAspect: Boolean = true,
     val rotationDeg: Float = 0.0f,
     val opacity: Float = 0.90f,
-    val textColorHex: String = "#F1F5F9",
-    val bgColorHex: String = "#10141A",
+    val textColorHex: String = "#E8EAEE",
+    val bgColorHex: String = "#14161A",
     val bgAlpha: Float = 0.72f,
-    val borderColorHex: String = "#2EC46A",
+    val borderColorHex: String = "#D4A03E",
     val borderWidthDp: Float = 1.0f,
-    val cornerRadiusDp: Int = 6,
+    val cornerRadiusDp: Int = 4,
     val paddingDp: Int = 6,
     val fontFamily: HudFontFamily = HudFontFamily.MONOSPACE,
     val textSizeSp: Float = 12f,
-    val customText: String = "BedrockCraft",
+    val customText: String = "Кукурузный Лаунчер",
     val shapeType: HudShapeType = HudShapeType.ROUNDED_RECT,
+    val widgetStyle: HudWidgetStyle = HudWidgetStyle.BADGE,
+    val updateIntervalMs: Int = 500,
     val mediaPath: String? = null,
-    val mediaScaleMode: BackgroundScaleMode = BackgroundScaleMode.CROP,
+    val mediaScaleMode: BackgroundScaleMode = BackgroundScaleMode.FIT,
     val mediaZoom: Float = 1.0f,
     val mediaPanX: Float = 0.0f,
     val mediaPanY: Float = 0.0f,

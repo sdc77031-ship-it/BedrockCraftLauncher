@@ -94,9 +94,16 @@ enum class KeyBehavior(val label: String) {
     REPEAT("Repeat")
 }
 
+enum class ButtonContext(val label: String) {
+    ALL("All"),
+    GAMEPLAY("Gameplay"),
+    MENU("Menu")
+}
+
 /**
  * Virtual in-game keycap button rendered inside `MinecraftHostActivity` window.
- * Dispatches real Android `KeyEvent` (`ACTION_DOWN` / `ACTION_UP`) to the game Activity.
+ * Dispatches real Android `KeyEvent` (`ACTION_DOWN` / `ACTION_UP`) or mouse `MotionEvent`
+ * (for reserved codes `-101..-105`) to the game Activity.
  */
 data class VirtualKeyButton(
     val id: String,
@@ -114,16 +121,21 @@ data class VirtualKeyButton(
     val visible: Boolean = true,
     val locked: Boolean = false,
     val isHideHudAction: Boolean = false,
-    val textColorHex: String = "#F2F2F4",
-    val bgColorHex: String = "#18181C",
-    val borderColorHex: String = "#A0A0AC",
+    val textColorHex: String = "#E8EAEE",
+    val bgColorHex: String = "#14161A",
+    val borderColorHex: String = "#6E7582",
     val borderWidthDp: Float = 1.0f,
-    val cornerRadiusDp: Int = 2,
+    val cornerRadiusDp: Int = 4,
     val textSizeSp: Float = 10.5f,
     val showText: Boolean = true,
     val textAlign: String = "CENTER",
     val iconName: String = "",
-    val comboKeyCodes: List<Int> = emptyList()
+    val comboKeyCodes: List<Int> = emptyList(),
+    val context: ButtonContext = ButtonContext.ALL,
+    val passThrough: Boolean = false,
+    val groupId: String = "",
+    val isDrawerToggle: Boolean = false,
+    val macroSequence: List<Int> = emptyList()
 ) {
     fun resolvedBehavior(): KeyBehavior =
         behavior ?: if (toggleMode) KeyBehavior.TOGGLE else KeyBehavior.HOLD

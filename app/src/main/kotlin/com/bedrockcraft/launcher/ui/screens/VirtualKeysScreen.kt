@@ -1,8 +1,11 @@
 package com.bedrockcraft.launcher.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +28,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Visibility
@@ -45,14 +51,22 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -61,6 +75,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bedrockcraft.launcher.MainViewModel
 import com.bedrockcraft.launcher.core.common.GameControlsStore
+import com.bedrockcraft.launcher.core.model.ButtonContext
 import com.bedrockcraft.launcher.core.model.KeyBehavior
 import com.bedrockcraft.launcher.core.model.VirtualKeyButton
 import com.bedrockcraft.launcher.ui.components.ClientButton
@@ -68,6 +83,7 @@ import com.bedrockcraft.launcher.ui.components.ClientButtonStyle
 import com.bedrockcraft.launcher.ui.components.ClientSectionHeader
 import com.bedrockcraft.launcher.ui.components.VisualColorPicker
 import com.bedrockcraft.launcher.ui.theme.BedrockColors
+import java.nio.charset.StandardCharsets
 import java.util.UUID
 import kotlin.math.roundToInt
 
@@ -76,17 +92,58 @@ fun VirtualKeysScreen(
     vm: MainViewModel,
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
     val cfg by vm.gameControls.collectAsStateWithLifecycle()
+    val latestCfg by rememberUpdatedState(cfg)
+    val accentColor = MaterialTheme.colorScheme.primary
     var selectedId by remember { mutableStateOf<String?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
     var showComboDialog by remember { mutableStateOf(false) }
+    var showMacroDialog by remember { mutableStateOf(false) }
+    var ioStatus by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) { vm.reloadGameControls() }
+
+    val exportJsonLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            val json = GameControlsStore.encodeJson(latestCfg)
+            context.contentResolver.openOutputStream(uri)?.use {
+                it.write(json.toByteArray(StandardCharsets.UTF_8))
+            } ?: error("Cannot open output file")
+        }.onSuccess {
+            ioStatus = "Layout exported (${latestCfg.buttons.size} buttons)"
+        }.onFailure {
+            ioStatus = "Export failed: ${it.localizedMessage}"
+        }
+    }
+
+    val importJsonLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            val raw = context.contentResolver.openInputStream(uri)?.use {
+                it.readBytes().toString(StandardCharsets.UTF_8)
+            } ?: error("Cannot read file")
+            val decoded = GameControlsStore.decodeJson(raw)
+            vm.saveGameControls(decoded)
+            decoded.buttons.size
+        }.onSuccess { count ->
+            selectedId = null
+            ioStatus = "Layout imported ($count buttons)"
+        }.onFailure {
+            ioStatus = "Import failed: ${it.localizedMessage}"
+        }
+    }
 
     val selected = cfg.buttons.firstOrNull { it.id == selectedId } ?: cfg.buttons.firstOrNull()
 
     fun updateButton(id: String, transform: (VirtualKeyButton) -> VirtualKeyButton) {
-        vm.saveGameControls(cfg.copy(buttons = cfg.buttons.map { if (it.id == id) transform(it) else it }))
+        val current = latestCfg
+        vm.saveGameControls(current.copy(buttons = current.buttons.map { if (it.id == id) transform(it) else it }))
     }
 
     fun duplicateButton(src: VirtualKeyButton) {
@@ -96,7 +153,7 @@ fun VirtualKeysScreen(
             yFraction = (src.yFraction + 0.06f).coerceIn(0f, 1f),
             locked = false
         )
-        vm.saveGameControls(cfg.copy(buttons = cfg.buttons + copy))
+        vm.saveGameControls(latestCfg.copy(buttons = latestCfg.buttons + copy))
         selectedId = copy.id
     }
 
@@ -121,7 +178,7 @@ fun VirtualKeysScreen(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text("Enable In-Game Virtual Keycaps", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                Text("Dispatches real Android KeyEvents inside the game window.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Dispatches real Android KeyEvents & pointer actions inside the game window.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Switch(checked = cfg.enabled, onCheckedChange = { vm.saveGameControls(cfg.copy(enabled = it)) })
         }
@@ -143,7 +200,7 @@ fun VirtualKeysScreen(
             Switch(checked = cfg.unbufferedTouchEnabled, onCheckedChange = { vm.saveGameControls(cfg.copy(unbufferedTouchEnabled = it)) })
         }
 
-        // Presets + Add
+        // Presets + Add + JSON Import/Export
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -153,6 +210,11 @@ fun VirtualKeysScreen(
             ClientButton("Survival", style = ClientButtonStyle.SECONDARY, onClick = { vm.saveGameControls(GameControlsStore.presetSurvival()) }, heightDp = 28)
             ClientButton("Mini Games", style = ClientButtonStyle.SECONDARY, onClick = { vm.saveGameControls(GameControlsStore.presetMiniGames()) }, heightDp = 28)
             ClientButton("Minimal", style = ClientButtonStyle.SECONDARY, onClick = { vm.saveGameControls(GameControlsStore.presetMinimal()) }, heightDp = 28)
+            ClientButton("Export JSON", icon = Icons.Rounded.FileUpload, style = ClientButtonStyle.GHOST, onClick = { exportJsonLauncher.launch("corn_controls_layout.json") }, heightDp = 28)
+            ClientButton("Import JSON", icon = Icons.Rounded.FileDownload, style = ClientButtonStyle.GHOST, onClick = { importJsonLauncher.launch(arrayOf("application/json", "text/*")) }, heightDp = 28)
+        }
+        ioStatus?.let {
+            Text(it, fontSize = 10.sp, color = accentColor)
         }
 
         // Drag preview canvas
@@ -178,13 +240,13 @@ fun VirtualKeysScreen(
                 val maxX = (canvasW - bwPx).coerceAtLeast(1f)
                 val maxY = (canvasH - bhPx).coerceAtLeast(1f)
 
-                val bgColor = runCatching { Color(android.graphics.Color.parseColor(btn.bgColorHex)) }.getOrDefault(Color(0xFF18181C))
+                val bgColor = runCatching { Color(android.graphics.Color.parseColor(btn.bgColorHex)) }.getOrDefault(Color(0xFF14161A))
                 val borderColor = if (isSel) {
-                    if (btn.locked) Color(0xFFD99A2B) else Color(0xFF57A640)
+                    if (btn.locked) Color(0xFFD99A2B) else accentColor
                 } else {
                     runCatching { Color(android.graphics.Color.parseColor(btn.borderColorHex)) }.getOrDefault(Color(0x88FFFFFF))
                 }
-                val textColor = runCatching { Color(android.graphics.Color.parseColor(btn.textColorHex)) }.getOrDefault(Color.White)
+                val textColor = runCatching { Color(android.graphics.Color.parseColor(btn.textColorHex)) }.getOrDefault(Color(0xFFE8EAEE))
                 val align = when (btn.textAlign) {
                     "TOP" -> Alignment.TopCenter
                     "BOTTOM" -> Alignment.BottomCenter
@@ -205,13 +267,27 @@ fun VirtualKeysScreen(
                         .clickable { selectedId = btn.id }
                         .pointerInput(btn.id, btn.locked, canvasW, canvasH) {
                             if (btn.locked) return@pointerInput
-                            detectDragGestures { change, drag ->
-                                change.consume()
-                                selectedId = btn.id
-                                val nx = ((btn.xFraction * maxX) + drag.x).coerceIn(0f, maxX) / maxX
-                                val ny = ((btn.yFraction * maxY) + drag.y).coerceIn(0f, maxY) / maxY
-                                updateButton(btn.id) { it.copy(xFraction = nx, yFraction = ny) }
-                            }
+                            var curX = 0f
+                            var curY = 0f
+                            detectDragGestures(
+                                onDragStart = {
+                                    val live = latestCfg.buttons.firstOrNull { it.id == btn.id } ?: return@detectDragGestures
+                                    curX = live.xFraction * maxX
+                                    curY = live.yFraction * maxY
+                                    selectedId = btn.id
+                                },
+                                onDrag = { change, drag ->
+                                    change.consume()
+                                    curX = (curX + drag.x).coerceIn(0f, maxX)
+                                    curY = (curY + drag.y).coerceIn(0f, maxY)
+                                    updateButton(btn.id) {
+                                        it.copy(
+                                            xFraction = (curX / maxX).coerceIn(0f, 1f),
+                                            yFraction = (curY / maxY).coerceIn(0f, 1f)
+                                        )
+                                    }
+                                }
+                            )
                         }
                         .padding(2.dp),
                     contentAlignment = align
@@ -221,6 +297,7 @@ fun VirtualKeysScreen(
                         else {
                             if (btn.showText) append(btn.label)
                             if (btn.comboKeyCodes.isNotEmpty()) append("+${btn.comboKeyCodes.size}")
+                            if (btn.macroSequence.isNotEmpty()) append("M${btn.macroSequence.size}")
                         }
                     }
                     Text(display, fontSize = (btn.textSizeSp * 0.78f).sp, fontWeight = FontWeight.Bold, color = textColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -322,6 +399,46 @@ fun VirtualKeysScreen(
                     ClientButton("Edit Combo", { showComboDialog = true }, style = ClientButtonStyle.SECONDARY, heightDp = 24)
                 }
 
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Macro sequence: " + if (selected.macroSequence.isEmpty()) "None" else selected.macroSequence.joinToString(" → ") { GameControlsStore.keyNameForCode(it) },
+                        fontSize = 10.5.sp,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    ClientButton("Edit Macro", { showMacroDialog = true }, style = ClientButtonStyle.SECONDARY, heightDp = 24)
+                }
+
+                Text("Display context", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    ButtonContext.entries.forEach { ctx ->
+                        ClientButton(ctx.label, { updateButton(selected.id) { it.copy(context = ctx) } }, style = if (selected.context == ctx) ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY, heightDp = 24)
+                    }
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Pass-through / Swipeable", fontSize = 11.sp)
+                        Text("Forwards drag/swipe touch motion underneath to the game.", fontSize = 9.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = selected.passThrough, onCheckedChange = { v -> updateButton(selected.id) { it.copy(passThrough = v) } })
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = selected.groupId,
+                        onValueChange = { g -> updateButton(selected.id) { it.copy(groupId = g.take(20)) } },
+                        label = { Text("Drawer group ID", fontSize = 9.5.sp) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("Toggle", fontSize = 9.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Switch(checked = selected.isDrawerToggle, onCheckedChange = { v -> updateButton(selected.id) { it.copy(isDrawerToggle = v) } })
+                    }
+                }
+
                 Text("Icon", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     GameControlsStore.AVAILABLE_ICONS.forEach { (id, name) ->
@@ -336,12 +453,22 @@ fun VirtualKeysScreen(
                     }
                 }
 
-                Text("Width: ${selected.widthDp}dp · Height: ${selected.heightDp}dp · Scale: ${(selected.scale * 100).roundToInt()}%", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    "Width: ${selected.widthDp}dp · Height: ${selected.heightDp}dp · Scale: ${(selected.scale * 100).roundToInt()}%",
+                    fontSize = 10.sp,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 Slider(value = selected.widthDp.toFloat(), onValueChange = { w -> updateButton(selected.id) { it.copy(widthDp = w.roundToInt()) } }, valueRange = 28f..160f)
                 Slider(value = selected.heightDp.toFloat(), onValueChange = { h -> updateButton(selected.id) { it.copy(heightDp = h.roundToInt()) } }, valueRange = 26f..120f)
                 Slider(value = selected.scale, onValueChange = { s -> updateButton(selected.id) { it.copy(scale = s) } }, valueRange = 0.5f..2.2f)
 
-                Text("Opacity: ${(selected.opacity * 100).roundToInt()}% · Text: ${selected.textSizeSp.roundToInt()}sp · Radius: ${selected.cornerRadiusDp}dp · Border: ${"%.1f".format(selected.borderWidthDp)}dp", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    "Opacity: ${(selected.opacity * 100).roundToInt()}% · Text: ${selected.textSizeSp.roundToInt()}sp · Radius: ${selected.cornerRadiusDp}dp · Border: ${"%.1f".format(selected.borderWidthDp)}dp",
+                    fontSize = 10.sp,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 Slider(value = selected.opacity, onValueChange = { o -> updateButton(selected.id) { it.copy(opacity = o) } }, valueRange = 0.12f..1f)
                 Slider(value = selected.textSizeSp, onValueChange = { t -> updateButton(selected.id) { it.copy(textSizeSp = t) } }, valueRange = 7f..22f)
                 Slider(value = selected.cornerRadiusDp.toFloat(), onValueChange = { r -> updateButton(selected.id) { it.copy(cornerRadiusDp = r.roundToInt()) } }, valueRange = 0f..30f)
@@ -359,16 +486,52 @@ fun VirtualKeysScreen(
         var query by remember { mutableStateOf("") }
         var picked by remember { mutableStateOf(GameControlsStore.AVAILABLE_KEYS.first()) }
         var customLabel by remember { mutableStateOf(picked.shortLabel) }
+        var listeningKey by remember { mutableStateOf(false) }
+        val focusRequester = remember { FocusRequester() }
         val filtered = remember(category, query) {
             if (query.isNotBlank()) GameControlsStore.searchKeys(query)
             else GameControlsStore.keysByCategory(category)
         }
+        LaunchedEffect(listeningKey) {
+            if (listeningKey) runCatching { focusRequester.requestFocus() }
+        }
         AlertDialog(
             onDismissRequest = { showAddDialog = false },
-            title = { Text("Add Button (Full Key Catalog)", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) },
+            title = { Text("Add Button (Full Key & Mouse Catalog)", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(value = query, onValueChange = { query = it }, label = { Text("Search key (A-Z, F5, NumPad...)", fontSize = 10.sp) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .focusRequester(focusRequester)
+                        .focusable()
+                        .onKeyEvent { ev ->
+                            if (listeningKey && ev.type == KeyEventType.KeyDown) {
+                                val code = ev.nativeKeyEvent.keyCode
+                                if (code > 0) {
+                                    val found = GameControlsStore.AVAILABLE_KEYS.firstOrNull { it.keyCode == code }
+                                    picked = found ?: GameControlsStore.KeyOption(
+                                        label = android.view.KeyEvent.keyCodeToString(code).removePrefix("KEYCODE_"),
+                                        shortLabel = android.view.KeyEvent.keyCodeToString(code).removePrefix("KEYCODE_").take(4),
+                                        keyCode = code,
+                                        category = GameControlsStore.KeyCategory.CORE
+                                    )
+                                    customLabel = picked.shortLabel
+                                    listeningKey = false
+                                    return@onKeyEvent true
+                                }
+                            }
+                            false
+                        }
+                ) {
+                    ClientButton(
+                        text = if (listeningKey) "Listening… Press any hardware/BT key" else "Press a key to bind",
+                        icon = Icons.Rounded.Keyboard,
+                        style = if (listeningKey) ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY,
+                        onClick = { listeningKey = !listeningKey },
+                        modifier = Modifier.fillMaxWidth(),
+                        heightDp = 30
+                    )
+                    OutlinedTextField(value = query, onValueChange = { query = it }, label = { Text("Search key (A-Z, Symbols, Mouse, F5…)", fontSize = 10.sp) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     if (query.isBlank()) {
                         Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             GameControlsStore.KeyCategory.entries.forEach { cat ->
@@ -383,7 +546,7 @@ fun VirtualKeysScreen(
                                     ClientButton(
                                         text = opt.shortLabel,
                                         style = if (picked == opt) ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY,
-                                        onClick = { picked = opt; customLabel = opt.shortLabel },
+                                        onClick = { picked = opt; customLabel = opt.shortLabel; listeningKey = false },
                                         modifier = Modifier.weight(1f),
                                         heightDp = 28
                                     )
@@ -393,7 +556,7 @@ fun VirtualKeysScreen(
                         }
                     }
                     Text(
-                        "${picked.label} (keyCode=${picked.keyCode})" + if (picked.bedrockNote.isNotBlank()) " · ${picked.bedrockNote}" else "",
+                        "${picked.label} (code=${picked.keyCode})" + if (picked.bedrockNote.isNotBlank()) " · ${picked.bedrockNote}" else "",
                         fontSize = 10.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -450,6 +613,54 @@ fun VirtualKeysScreen(
                 }
             },
             confirmButton = { TextButton(onClick = { showComboDialog = false }) { Text("Done") } }
+        )
+    }
+
+    if (showMacroDialog && selected != null) {
+        AlertDialog(
+            onDismissRequest = { showMacroDialog = false },
+            title = { Text("Sequential Macro (max 8 steps)", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        if (selected.macroSequence.isEmpty()) "Tap keys below to append sequence:"
+                        else selected.macroSequence.joinToString(" → ") { GameControlsStore.keyNameForCode(it) },
+                        fontSize = 11.sp,
+                        color = accentColor
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ClientButton("Undo step", {
+                            if (selected.macroSequence.isNotEmpty()) {
+                                updateButton(selected.id) { it.copy(macroSequence = it.macroSequence.dropLast(1)) }
+                            }
+                        }, style = ClientButtonStyle.SECONDARY, heightDp = 24)
+                        ClientButton("Clear", {
+                            updateButton(selected.id) { it.copy(macroSequence = emptyList()) }
+                        }, style = ClientButtonStyle.GHOST, heightDp = 24)
+                    }
+                    Column(modifier = Modifier.heightIn(max = 200.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        GameControlsStore.AVAILABLE_KEYS.distinctBy { it.keyCode }.chunked(3).forEach { trio ->
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                trio.forEach { opt ->
+                                    ClientButton(
+                                        text = opt.shortLabel,
+                                        style = ClientButtonStyle.SECONDARY,
+                                        onClick = {
+                                            if (selected.macroSequence.size < 8) {
+                                                updateButton(selected.id) { it.copy(macroSequence = it.macroSequence + opt.keyCode) }
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        heightDp = 26
+                                    )
+                                }
+                                repeat(3 - trio.size) { Box(Modifier.weight(1f)) }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showMacroDialog = false }) { Text("Done") } }
         )
     }
 }

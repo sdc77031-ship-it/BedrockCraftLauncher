@@ -9,9 +9,11 @@ import com.bedrockcraft.launcher.core.model.BackgroundConfig
 import com.bedrockcraft.launcher.core.model.BackgroundMediaType
 import com.bedrockcraft.launcher.core.model.BackgroundScaleMode
 import com.bedrockcraft.launcher.core.model.GameControlsConfig
+import com.bedrockcraft.launcher.core.model.HudAnchor
 import com.bedrockcraft.launcher.core.model.HudFontFamily
 import com.bedrockcraft.launcher.core.model.HudShapeType
 import com.bedrockcraft.launcher.core.model.HudWidgetConfig
+import com.bedrockcraft.launcher.core.model.HudWidgetStyle
 import com.bedrockcraft.launcher.core.model.HudWidgetType
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
@@ -203,17 +205,19 @@ object AppearanceStore {
     fun createDefaultWidget(type: HudWidgetType): HudWidgetConfig {
         val id = "hud_${type.name.lowercase()}_${UUID.randomUUID().toString().take(6)}"
         return when (type) {
-            HudWidgetType.FPS -> HudWidgetConfig(id = id, type = type, label = "FPS", widthDp = 78, heightDp = 28)
-            HudWidgetType.CPS -> HudWidgetConfig(id = id, type = type, label = "CPS", widthDp = 92, heightDp = 28, borderColorHex = "#57A640")
-            HudWidgetType.COORDS -> HudWidgetConfig(id = id, type = type, label = "XYZ", widthDp = 122, heightDp = 28, borderColorHex = "#6E7A8A")
-            HudWidgetType.PING -> HudWidgetConfig(id = id, type = type, label = "PING", widthDp = 82, heightDp = 28, borderColorHex = "#5CA8DC")
-            HudWidgetType.TIMER -> HudWidgetConfig(id = id, type = type, label = "TIMER", widthDp = 88, heightDp = 28, borderColorHex = "#E0A43B")
-            HudWidgetType.CLOCK -> HudWidgetConfig(id = id, type = type, label = "CLOCK", widthDp = 88, heightDp = 28, borderColorHex = "#94A3B8")
-            HudWidgetType.CUSTOM_TEXT -> HudWidgetConfig(id = id, type = type, label = "Text", widthDp = 120, heightDp = 30, customText = "Кукурузный Лаунчер", fontFamily = HudFontFamily.SANS)
-            HudWidgetType.IMAGE_WIDGET -> HudWidgetConfig(id = id, type = type, label = "Image", widthDp = 88, heightDp = 88, bgAlpha = 0.25f, borderWidthDp = 0.5f, cornerRadiusDp = 4, paddingDp = 0)
-            HudWidgetType.VIDEO_WIDGET -> HudWidgetConfig(id = id, type = type, label = "Video", widthDp = 128, heightDp = 72, bgAlpha = 0.35f, borderWidthDp = 0.5f, cornerRadiusDp = 4, paddingDp = 0, mediaLoop = true, mediaMuted = true, mediaVolume = 1.0f, mediaAutoPlay = true, mediaPlaying = true)
-            HudWidgetType.SHAPE -> HudWidgetConfig(id = id, type = type, label = "Shape", widthDp = 72, heightDp = 36, shapeType = HudShapeType.ROUNDED_RECT, bgColorHex = "#3C8527", bgAlpha = 0.35f, borderColorHex = "#57A640", borderWidthDp = 1.5f, cornerRadiusDp = 4)
-            HudWidgetType.VOICE_INDICATOR -> HudWidgetConfig(id = id, type = type, label = "Voice", widthDp = 88, heightDp = 28, borderColorHex = "#57A640")
+            HudWidgetType.FPS -> HudWidgetConfig(id = id, type = type, label = "FPS", widthDp = 78, heightDp = 26, borderColorHex = "#D4A03E", cornerRadiusDp = 4)
+            HudWidgetType.CPS -> HudWidgetConfig(id = id, type = type, label = "CPS", widthDp = 92, heightDp = 26, borderColorHex = "#D4A03E", cornerRadiusDp = 4)
+            HudWidgetType.BATTERY -> HudWidgetConfig(id = id, type = type, label = "Battery", widthDp = 74, heightDp = 26, borderColorHex = "#8C93A0", cornerRadiusDp = 4)
+            HudWidgetType.RAM -> HudWidgetConfig(id = id, type = type, label = "RAM", widthDp = 88, heightDp = 26, borderColorHex = "#8C93A0", cornerRadiusDp = 4)
+            HudWidgetType.COORDS -> HudWidgetConfig(id = id, type = type, label = "XYZ", widthDp = 122, heightDp = 26, borderColorHex = "#6E7A8A", cornerRadiusDp = 4)
+            HudWidgetType.PING -> HudWidgetConfig(id = id, type = type, label = "PING", widthDp = 82, heightDp = 26, borderColorHex = "#6E7A8A", cornerRadiusDp = 4)
+            HudWidgetType.TIMER -> HudWidgetConfig(id = id, type = type, label = "TIMER", widthDp = 88, heightDp = 26, borderColorHex = "#D4A03E", cornerRadiusDp = 4)
+            HudWidgetType.CLOCK -> HudWidgetConfig(id = id, type = type, label = "CLOCK", widthDp = 88, heightDp = 26, borderColorHex = "#8C93A0", cornerRadiusDp = 4)
+            HudWidgetType.CUSTOM_TEXT -> HudWidgetConfig(id = id, type = type, label = "Text", widthDp = 126, heightDp = 28, customText = "Кукурузный Лаунчер", fontFamily = HudFontFamily.SANS, cornerRadiusDp = 4)
+            HudWidgetType.IMAGE_WIDGET -> HudWidgetConfig(id = id, type = type, label = "Image", widthDp = 96, heightDp = 96, bgAlpha = 0.0f, borderWidthDp = 0f, cornerRadiusDp = 0, paddingDp = 0, mediaScaleMode = BackgroundScaleMode.FIT, lockAspect = true)
+            HudWidgetType.VIDEO_WIDGET -> HudWidgetConfig(id = id, type = type, label = "Video", widthDp = 136, heightDp = 78, bgAlpha = 0.0f, borderWidthDp = 0f, cornerRadiusDp = 0, paddingDp = 0, mediaScaleMode = BackgroundScaleMode.FIT, mediaLoop = true, mediaMuted = true, mediaVolume = 1.0f, mediaAutoPlay = true, mediaPlaying = true, lockAspect = true)
+            HudWidgetType.SHAPE -> HudWidgetConfig(id = id, type = type, label = "Shape", widthDp = 72, heightDp = 36, shapeType = HudShapeType.ROUNDED_RECT, bgColorHex = "#D4A03E", bgAlpha = 0.25f, borderColorHex = "#D4A03E", borderWidthDp = 1.0f, cornerRadiusDp = 4)
+            HudWidgetType.VOICE_INDICATOR -> HudWidgetConfig(id = id, type = type, label = "Voice", widthDp = 84, heightDp = 26, borderColorHex = "#D4A03E", cornerRadiusDp = 4)
         }
     }
 
@@ -247,29 +251,98 @@ object AppearanceStore {
     @Suppress("USELESS_CAST")
     private fun BackgroundConfig.mediaScaleModeSafe(): BackgroundScaleMode? = this.scaleMode as BackgroundScaleMode?
 
+    /**
+     * Shared 9-point anchor coordinate math used by both Compose `HudEditorScreen`
+     * and Android View `InGameMenuLayer` so saved layouts match across aspect ratios and cutouts.
+     *
+     * When `anchor.ax == 1f` (right edge), `xFraction` is distance from the right safe edge.
+     * When `anchor.ay == 1f` (bottom edge), `yFraction` is distance from the bottom safe edge.
+     * Otherwise `xFraction`/`yFraction` are proportional fractions inside the safe area `[0..1]`.
+     */
+    fun resolveWidgetPosition(
+        anchor: HudAnchor,
+        xFraction: Float,
+        yFraction: Float,
+        canvasW: Float,
+        canvasH: Float,
+        widgetW: Float,
+        widgetH: Float,
+        safeLeft: Float = 0f,
+        safeTop: Float = 0f,
+        safeRight: Float = 0f,
+        safeBottom: Float = 0f
+    ): Pair<Float, Float> {
+        val availW = (canvasW - safeLeft - safeRight - widgetW).coerceAtLeast(0f)
+        val availH = (canvasH - safeTop - safeBottom - widgetH).coerceAtLeast(0f)
+        val fx = xFraction.coerceIn(0f, 1f)
+        val fy = yFraction.coerceIn(0f, 1f)
+        val x = if (anchor.ax >= 1f) safeLeft + (1f - fx) * availW else safeLeft + fx * availW
+        val y = if (anchor.ay >= 1f) safeTop + (1f - fy) * availH else safeTop + fy * availH
+        return x.coerceIn(safeLeft, safeLeft + availW) to y.coerceIn(safeTop, safeTop + availH)
+    }
+
+    /**
+     * Exact inverse of [resolveWidgetPosition] so dragging or switching anchor keeps
+     * the widget at the same visual position with zero jump.
+     */
+    fun positionToFraction(
+        anchor: HudAnchor,
+        x: Float,
+        y: Float,
+        canvasW: Float,
+        canvasH: Float,
+        widgetW: Float,
+        widgetH: Float,
+        safeLeft: Float = 0f,
+        safeTop: Float = 0f,
+        safeRight: Float = 0f,
+        safeBottom: Float = 0f
+    ): Pair<Float, Float> {
+        val availW = (canvasW - safeLeft - safeRight - widgetW).coerceAtLeast(0f)
+        val availH = (canvasH - safeTop - safeBottom - widgetH).coerceAtLeast(0f)
+        val fx = if (availW <= 0f) 0f else {
+            val raw = (x - safeLeft) / availW
+            if (anchor.ax >= 1f) (1f - raw) else raw
+        }.coerceIn(0f, 1f)
+        val fy = if (availH <= 0f) 0f else {
+            val raw = (y - safeTop) / availH
+            if (anchor.ay >= 1f) (1f - raw) else raw
+        }.coerceIn(0f, 1f)
+        return fx to fy
+    }
+
     @Suppress("USELESS_ELVIS", "SENSELESS_COMPARISON")
     fun sanitizeWidget(raw: HudWidgetConfig): HudWidgetConfig {
         val safeType = (raw.type as HudWidgetType?) ?: HudWidgetType.CUSTOM_TEXT
         val safeId = (raw.id as String?)?.takeIf { it.isNotBlank() }
             ?: "hud_${safeType.name.lowercase()}_${UUID.randomUUID().toString().take(6)}"
         val safeLabel = (raw.label as String?)?.takeIf { it.isNotBlank() } ?: safeType.label
-        val safeTextColor = (raw.textColorHex as String?)?.takeIf { it.isNotBlank() } ?: "#F1F5F9"
-        val safeBgColor = (raw.bgColorHex as String?)?.takeIf { it.isNotBlank() } ?: "#10141A"
-        val safeBorderColor = (raw.borderColorHex as String?)?.takeIf { it.isNotBlank() } ?: "#2EC46A"
+        val safeAnchor = (raw.anchor as HudAnchor?) ?: HudAnchor.TOP_LEFT
+        val safeStyle = (raw.widgetStyle as HudWidgetStyle?) ?: HudWidgetStyle.BADGE
+        val safeTextColor = (raw.textColorHex as String?)?.takeIf { it.isNotBlank() } ?: "#E8EAEE"
+        val safeBgColor = (raw.bgColorHex as String?)?.takeIf { it.isNotBlank() } ?: "#14161A"
+        val safeBorderColor = (raw.borderColorHex as String?)?.takeIf { it.isNotBlank() } ?: "#D4A03E"
         val safeFont = (raw.fontFamily as HudFontFamily?) ?: HudFontFamily.MONOSPACE
         val safeCustomText = (raw.customText as String?) ?: "Кукурузный Лаунчер"
         val safeShape = (raw.shapeType as HudShapeType?) ?: HudShapeType.ROUNDED_RECT
-        val safeScaleMode = (raw.mediaScaleMode as BackgroundScaleMode?) ?: BackgroundScaleMode.CROP
+        val safeScaleMode = (raw.mediaScaleMode as BackgroundScaleMode?) ?: BackgroundScaleMode.FIT
+        val safeScale = (if (raw.scale <= 0f) 1.0f else raw.scale).coerceIn(0.25f, 3.0f)
+        val safeScaleX = (if (raw.scaleX <= 0f) 1.0f else raw.scaleX).coerceIn(0.25f, 3.0f)
+        val safeScaleY = (if (raw.scaleY <= 0f) 1.0f else raw.scaleY).coerceIn(0.25f, 3.0f)
         return HudWidgetConfig(
             id = safeId,
             type = safeType,
             label = safeLabel,
             enabled = raw.enabled,
+            anchor = safeAnchor,
             xFraction = raw.xFraction.coerceIn(0f, 1f),
             yFraction = raw.yFraction.coerceIn(0f, 1f),
             widthDp = (if (raw.widthDp <= 0) 92 else raw.widthDp).coerceIn(16, 480),
             heightDp = (if (raw.heightDp <= 0) 34 else raw.heightDp).coerceIn(12, 360),
-            scale = (if (raw.scale <= 0f) 1.0f else raw.scale).coerceIn(0.4f, 3.0f),
+            scale = safeScale,
+            scaleX = safeScaleX,
+            scaleY = safeScaleY,
+            lockAspect = raw.lockAspect,
             rotationDeg = raw.rotationDeg,
             opacity = (if (raw.opacity <= 0f) 0.90f else raw.opacity).coerceIn(0.1f, 1.0f),
             textColorHex = safeTextColor,
@@ -283,6 +356,8 @@ object AppearanceStore {
             textSizeSp = (if (raw.textSizeSp <= 0f) 12f else raw.textSizeSp).coerceIn(7f, 36f),
             customText = safeCustomText,
             shapeType = safeShape,
+            widgetStyle = safeStyle,
+            updateIntervalMs = (if (raw.updateIntervalMs <= 0) 500 else raw.updateIntervalMs).coerceIn(100, 5000),
             mediaPath = raw.mediaPath,
             mediaScaleMode = safeScaleMode,
             mediaZoom = (if (raw.mediaZoom <= 0f) 1.0f else raw.mediaZoom).coerceIn(1.0f, 3.0f),
@@ -331,19 +406,29 @@ object AppearanceStore {
         )
     }
 
+    private fun backupFile(context: Context): File =
+        File(context.applicationContext.filesDir, "$STORE_FILE.bak")
+
+    @Synchronized
     fun loadAll(context: Context): List<AppearanceProfile> {
         val file = storeFile(context)
-        if (!file.exists()) {
+        val bak = backupFile(context)
+        if (!file.exists() && !bak.exists()) {
             val defaults = defaultProfiles()
             persist(context, defaults)
             return defaults
         }
-        val parsed = runCatching {
-            val type = object : TypeToken<List<AppearanceProfile>>() {}.type
-            gson.fromJson<List<AppearanceProfile>>(file.readText(StandardCharsets.UTF_8), type)
-                ?.filterNotNull()
-                ?.map { sanitizeProfile(it) }
-        }.getOrNull()
+        fun parseFile(target: File): List<AppearanceProfile>? {
+            if (!target.exists()) return null
+            return runCatching {
+                val type = object : TypeToken<List<AppearanceProfile>>() {}.type
+                gson.fromJson<List<AppearanceProfile>>(target.readText(StandardCharsets.UTF_8), type)
+                    ?.filterNotNull()
+                    ?.map { sanitizeProfile(it) }
+                    ?.takeIf { it.isNotEmpty() }
+            }.getOrNull()
+        }
+        val parsed = parseFile(file) ?: parseFile(bak)
         return if (parsed.isNullOrEmpty()) {
             val defaults = defaultProfiles()
             persist(context, defaults)
@@ -360,12 +445,21 @@ object AppearanceStore {
         return all.firstOrNull { it.isActive } ?: all.first()
     }
 
+    @Synchronized
     fun persist(context: Context, profiles: List<AppearanceProfile>) {
         runCatching {
-            val tmp = File(storeFile(context).parentFile, "$STORE_FILE.tmp")
-            tmp.writeText(gson.toJson(profiles), StandardCharsets.UTF_8)
-            if (tmp.exists()) {
-                tmp.renameTo(storeFile(context))
+            val target = storeFile(context)
+            val parent = target.parentFile ?: return
+            parent.mkdirs()
+            val payload = gson.toJson(profiles)
+            val tmp = File(parent, "$STORE_FILE.tmp")
+            tmp.writeText(payload, StandardCharsets.UTF_8)
+            if (target.exists() && target.length() > 2L) {
+                runCatching { target.copyTo(backupFile(context), overwrite = true) }
+            }
+            if (!tmp.renameTo(target)) {
+                target.writeText(payload, StandardCharsets.UTF_8)
+                tmp.delete()
             }
         }
     }

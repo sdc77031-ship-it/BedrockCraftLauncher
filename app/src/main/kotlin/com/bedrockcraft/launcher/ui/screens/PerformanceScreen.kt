@@ -162,7 +162,7 @@ fun PerformanceScreen(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(4.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(0.75.dp, BedrockColors.Teal.copy(alpha = 0.4f))
+                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline)
             ) {
                 Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
@@ -171,14 +171,14 @@ fun PerformanceScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(Icons.Rounded.Speed, contentDescription = null, tint = BedrockColors.TealGlow)
+                            Icon(Icons.Rounded.Speed, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Text(stringResource(R.string.perf_live_monitor), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         }
-                        Surface(shape = RoundedCornerShape(4.dp), color = BedrockColors.Emerald.copy(alpha = 0.16f)) {
+                        Surface(shape = RoundedCornerShape(4.dp), color = MaterialTheme.colorScheme.primaryContainer) {
                             Text(
                                 "UI ${uiFps} FPS",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = BedrockColors.EmeraldBright,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             )
@@ -191,19 +191,19 @@ fun PerformanceScreen(
                             Text("RAM", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                             Text(
                                 "${metrics.usedRamMb} / ${metrics.totalRamMb} MB (${metrics.ramPercent}%)",
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         LinearProgressIndicator(
                             progress = { metrics.ramPercent / 100f },
-                            modifier = Modifier.fillMaxWidth().height(8.dp),
-                            color = if (metrics.ramPercent > 85) BedrockColors.Danger else BedrockColors.EmeraldBright,
+                            modifier = Modifier.fillMaxWidth().height(6.dp),
+                            color = if (metrics.ramPercent > 85) BedrockColors.Danger else MaterialTheme.colorScheme.primary,
                             trackColor = MaterialTheme.colorScheme.surfaceVariant
                         )
                         Text(
                             "${stringResource(R.string.perf_heap_label)}: ${metrics.appHeapUsedMb} / ${metrics.appHeapMaxMb} MB • Free: ${metrics.availRamMb} MB",
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -219,14 +219,14 @@ fun PerformanceScreen(
                             Text(cpuLabel, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                             Text(
                                 metrics.cpuLoadPercent?.let { "${"%.1f".format(it)}%" } ?: "Sampling…",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.tertiary
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         LinearProgressIndicator(
                             progress = { ((metrics.cpuLoadPercent ?: 0f) / 100f).coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth().height(8.dp),
-                            color = BedrockColors.TealGlow,
+                            modifier = Modifier.fillMaxWidth().height(6.dp),
+                            color = MaterialTheme.colorScheme.secondary,
                             trackColor = MaterialTheme.colorScheme.surfaceVariant
                         )
                     }
@@ -244,7 +244,7 @@ fun PerformanceScreen(
                             Surface(shape = RoundedCornerShape(4.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
                                 Text(
                                     "${"%.1f".format(temp)}°C • ${metrics.batteryPercent ?: 0}%",
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                 )
                             }
@@ -253,11 +253,11 @@ fun PerformanceScreen(
 
                     Surface(
                         shape = RoundedCornerShape(4.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(modifier = Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(Icons.Rounded.Info, contentDescription = null, tint = BedrockColors.TealGlow, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.Info, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                             Text(
                                 stringResource(R.string.perf_honest_note),
                                 style = MaterialTheme.typography.labelSmall,
@@ -275,11 +275,11 @@ fun PerformanceScreen(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(4.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline)
             ) {
                 Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Rounded.Memory, contentDescription = null, tint = BedrockColors.EmeraldBright)
+                        Icon(Icons.Rounded.Memory, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Text(
                             activeInstance?.let { "${stringResource(R.string.perf_graphics_title)} • ${it.versionName}" }
                                 ?: stringResource(R.string.perf_graphics_title),
@@ -288,14 +288,35 @@ fun PerformanceScreen(
                         )
                     }
 
-                    Text("Render Distance: $renderDistance chunks", style = MaterialTheme.typography.labelMedium)
-                    Slider(value = renderDistance.toFloat(), onValueChange = { renderDistance = it.toInt() }, valueRange = 4f..28f)
+                    Text(
+                        "Render Distance: $renderDistance chunks",
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
+                    )
+                    Slider(
+                        value = renderDistance.toFloat().coerceIn(4f, 28f),
+                        onValueChange = { renderDistance = it.toInt().coerceIn(4, 28) },
+                        valueRange = 4f..28f
+                    )
 
-                    Text("Max Framerate: $maxFps FPS", style = MaterialTheme.typography.labelMedium)
-                    Slider(value = maxFps.toFloat(), onValueChange = { maxFps = it.toInt() }, valueRange = 30f..144f)
+                    Text(
+                        "Max Framerate: $maxFps FPS",
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
+                    )
+                    Slider(
+                        value = maxFps.toFloat().coerceIn(30f, 144f),
+                        onValueChange = { maxFps = it.toInt().coerceIn(30, 144) },
+                        valueRange = 30f..144f
+                    )
 
-                    Text("FOV: ${fov.toInt()}°", style = MaterialTheme.typography.labelMedium)
-                    Slider(value = fov, onValueChange = { fov = it }, valueRange = 30f..110f)
+                    Text(
+                        "FOV: ${fov.toInt()}°",
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
+                    )
+                    Slider(
+                        value = fov.coerceIn(30f, 110f),
+                        onValueChange = { fov = it.coerceIn(30f, 110f) },
+                        valueRange = 30f..110f
+                    )
 
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("VSync", style = MaterialTheme.typography.bodyMedium)
@@ -309,6 +330,12 @@ fun PerformanceScreen(
                             onCheckedChange = { v -> vm.updateSettings { it.copy(lowMemoryMode = v) } }
                         )
                     }
+
+                    Text(
+                        "Примечание: Render Distance, Max FPS, FOV, VSync и Renderer записываются в options.txt и применяются при следующем запуске Minecraft.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
 
                     Text(
                         "${stringResource(R.string.section_renderer)} • ${stringResource(if (vulkanOk) R.string.vulkan_device_ok else R.string.vulkan_device_no)}",
@@ -325,7 +352,7 @@ fun PerformanceScreen(
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         Button(
                             onClick = {
                                 if (activeInstance != null) {
@@ -333,9 +360,9 @@ fun PerformanceScreen(
                                     vm.updateInstanceProfile(
                                         activeInstance.copy(rendererMode = rendererMode),
                                         cur.copy(
-                                            renderDistanceChunks = renderDistance,
-                                            maxFramerate = maxFps,
-                                            fov = fov,
+                                            renderDistanceChunks = renderDistance.coerceIn(4, 28),
+                                            maxFramerate = maxFps.coerceIn(30, 144),
+                                            fov = fov.coerceIn(30f, 110f),
                                             vsyncEnabled = vsync
                                         )
                                     )
@@ -346,9 +373,21 @@ fun PerformanceScreen(
                             enabled = activeInstance != null,
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(4.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = BedrockColors.EmeraldBright, contentColor = Color(0xFF041C0E))
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)
                         ) {
                             Text(stringResource(R.string.apply_action), fontWeight = FontWeight.Bold)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                renderDistance = 12
+                                maxFps = 60
+                                fov = 60f
+                                vsync = true
+                                rendererMode = RendererMode.AUTO
+                            },
+                            shape = RoundedCornerShape(4.dp)
+                        ) {
+                            Text("Reset")
                         }
                         OutlinedButton(
                             onClick = { showSaveDialog = true },
@@ -387,8 +426,8 @@ fun PerformanceScreen(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(p.name, fontWeight = FontWeight.Bold)
                             if (p.isBuiltIn) {
-                                Surface(shape = RoundedCornerShape(6.dp), color = BedrockColors.Teal.copy(alpha = 0.16f)) {
-                                    Text("PRESET", style = MaterialTheme.typography.labelSmall, color = BedrockColors.TealGlow, modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
+                                Surface(shape = RoundedCornerShape(4.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+                                    Text("PRESET", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
                                 }
                             }
                         }

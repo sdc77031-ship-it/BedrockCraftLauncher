@@ -1,6 +1,7 @@
 package com.bedrockcraft.launcher.core.common
 
 import android.view.KeyEvent
+import com.bedrockcraft.launcher.core.model.ButtonContext
 import com.bedrockcraft.launcher.core.model.GameControlsConfig
 import com.bedrockcraft.launcher.core.model.KeyBehavior
 import com.bedrockcraft.launcher.core.model.VirtualKeyButton
@@ -27,7 +28,12 @@ class GameControlsStoreTest {
                     opacity = 0.01f,
                     behavior = KeyBehavior.REPEAT,
                     repeatIntervalMs = 5,
-                    comboKeyCodes = listOf(KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_W)
+                    comboKeyCodes = listOf(KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_W),
+                    context = ButtonContext.GAMEPLAY,
+                    passThrough = true,
+                    groupId = "hotbar_drawer",
+                    isDrawerToggle = true,
+                    macroSequence = (1..12).toList()
                 )
             )
         )
@@ -45,6 +51,11 @@ class GameControlsStoreTest {
         assertEquals(KeyBehavior.REPEAT, b.resolvedBehavior())
         assertEquals(30, b.repeatIntervalMs)
         assertEquals(listOf(KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_W), b.comboKeyCodes)
+        assertEquals(ButtonContext.GAMEPLAY, b.context)
+        assertTrue(b.passThrough)
+        assertEquals("hotbar_drawer", b.groupId)
+        assertTrue(b.isDrawerToggle)
+        assertEquals(8, b.macroSequence.size)
     }
 
     @Test
@@ -53,10 +64,15 @@ class GameControlsStoreTest {
         assertTrue(GameControlsStore.presetPvp().buttons.size >= 6)
         assertTrue(GameControlsStore.presetSurvival().buttons.isNotEmpty())
         assertTrue(GameControlsStore.presetMiniGames().buttons.size >= 4)
-        assertTrue(GameControlsStore.keysByCategory(GameControlsStore.KeyCategory.LETTERS).size == 26)
-        assertTrue(GameControlsStore.keysByCategory(GameControlsStore.KeyCategory.DIGITS).size == 10)
-        assertTrue(GameControlsStore.keysByCategory(GameControlsStore.KeyCategory.FUNCTION).size == 12)
+        assertEquals(26, GameControlsStore.keysByCategory(GameControlsStore.KeyCategory.LETTERS).size)
+        assertEquals(10, GameControlsStore.keysByCategory(GameControlsStore.KeyCategory.DIGITS).size)
+        assertEquals(11, GameControlsStore.keysByCategory(GameControlsStore.KeyCategory.PUNCTUATION).size)
+        assertEquals(12, GameControlsStore.keysByCategory(GameControlsStore.KeyCategory.FUNCTION).size)
+        assertEquals(5, GameControlsStore.keysByCategory(GameControlsStore.KeyCategory.MOUSE).size)
         assertTrue(GameControlsStore.keysByCategory(GameControlsStore.KeyCategory.NUMPAD).size >= 15)
+        assertTrue(GameControlsStore.isMouseCode(GameControlsStore.MOUSE_LEFT))
+        assertTrue(GameControlsStore.isMouseCode(GameControlsStore.MOUSE_WHEEL_DOWN))
         assertTrue(GameControlsStore.searchKeys("F5").isNotEmpty())
+        assertTrue(GameControlsStore.searchKeys("Caps").isNotEmpty())
     }
 }

@@ -88,6 +88,8 @@ fun PluginsScreen(
 ) {
     val context = LocalContext.current
     val installed by vm.installedPlugins.collectAsStateWithLifecycle()
+    val safeMode by vm.pluginSafeMode.collectAsStateWithLifecycle()
+    val errorLog by vm.pluginErrorLog.collectAsStateWithLifecycle()
     val customThemes by vm.customThemes.collectAsStateWithLifecycle()
     val activeThemeId by vm.activeThemeId.collectAsStateWithLifecycle()
     val catalog = vm.pluginCatalog
@@ -95,19 +97,20 @@ fun PluginsScreen(
     var tabIndex by remember { mutableIntStateOf(0) }
     var typeFilter by remember { mutableStateOf<LauncherPluginType?>(null) }
     var permPlugin by remember { mutableStateOf<InstalledPlugin?>(null) }
+    var showErrorLog by remember { mutableStateOf(false) }
 
     val pluginPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.importPluginFromUri(uri)
     }
 
-    val tabs = listOf("Installed", "Catalog", "Themes", "SDK")
+    val tabs = listOf("Installed", "Catalog", "Builder", "Themes", "SDK")
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(androidx.compose.ui.graphics.Color.Transparent)
     ) {
-        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -121,24 +124,62 @@ fun PluginsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Button(
-                    onClick = { pluginPicker.launch(arrayOf("application/json", "*/*")) },
-                    shape = RoundedCornerShape(4.dp)
-                ) {
-                    Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Import", maxLines = 1)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            vm.refreshPluginErrorLog()
+                            showErrorLog = true
+                        },
+                        shape = RoundedCornerShape(4.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text(if (errorLog.isNotBlank()) "Log (!)" else "Log", maxLines = 1, fontSize = 11.sp)
+                    }
+                    Button(
+                        onClick = { pluginPicker.launch(arrayOf("application/json", "*/*")) },
+                        shape = RoundedCornerShape(4.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Import", maxLines = 1, fontSize = 11.sp)
+                    }
                 }
             }
-            Spacer(Modifier.height(8.dp))
+            // Safe Mode bar
+            Surface(
+                shape = RoundedCornerShape(4.dp),
+                color = if (safeMode) BedrockColors.Warning.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surface,
+                border = BorderStroke(0.75.dp, if (safeMode) BedrockColors.Warning else MaterialTheme.colorScheme.outline)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            if (safeMode) "Безопасный режим активен (плагины выключены)" else "Безопасный режим (без плагинов)",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            "Отключает темы и расширения при сбоях, без удаления файлов.",
+                            fontSize = 9.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(checked = safeMode, onCheckedChange = { vm.setPluginSafeMode(it) })
+                }
+            }
             OutlinedButton(
                 onClick = onOpenInGameControls,
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(4.dp)
             ) {
-                Icon(Icons.Rounded.SportsEsports, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.open_ingame_editor), fontWeight = FontWeight.SemiBold)
+                Icon(Icons.Rounded.SportsEsports, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.open_ingame_editor), fontWeight = FontWeight.Medium, fontSize = 12.sp)
             }
         }
 
@@ -147,7 +188,7 @@ fun PluginsScreen(
                 Tab(
                     selected = tabIndex == idx,
                     onClick = { tabIndex = idx },
-                    text = { Text(title, maxLines = 1) }
+                    text = { Text(title, maxLines = 1, fontSize = 11.sp) }
                 )
             }
         }
@@ -166,7 +207,11 @@ fun PluginsScreen(
                 onTypeFilter = { typeFilter = it },
                 onInstall = { vm.installPluginFromCatalog(it.manifest) }
             )
-            2 -> CustomThemeBuilderTab(
+            2 -> CornPluginBuilderTab(
+                vm = vm,
+                onInstalled = { tabIndex = 0 }
+            )
+            3 -> CustomThemeBuilderTab(
                 customThemes = customThemes,
                 activeThemeId = activeThemeId,
                 onApply = { vm.applyTheme(it) },
@@ -175,18 +220,64 @@ fun PluginsScreen(
                 onExportJson = { theme ->
                     val json = vm.exportThemeAsJson(theme)
                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    cm.setPrimaryClip(ClipData.newPlainText("BclThemePlugin", json))
-                    vm.emitMessage("Theme plugin JSON copied to clipboard")
+                    cm.setPrimaryClip(ClipData.newPlainText("CornThemePlugin", json))
+                    vm.emitMessage("Theme .cornplug JSON copied to clipboard")
                 }
             )
-            3 -> PluginSdkTab(
+            4 -> PluginSdkTab(
                 onCopySample = { json ->
                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    cm.setPrimaryClip(ClipData.newPlainText("BclPluginSample", json))
-                    vm.emitMessage("Sample manifest copied")
+                    cm.setPrimaryClip(ClipData.newPlainText("CornPluginSample", json))
+                    vm.emitMessage("Sample .cornplug copied")
                 }
             )
         }
+    }
+
+    if (showErrorLog) {
+        AlertDialog(
+            onDismissRequest = { showErrorLog = false },
+            title = { Text("Журнал ошибок плагинов", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (errorLog.isBlank()) {
+                        Text("Ошибок не зафиксировано.", style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(220.dp)
+                                .background(MaterialTheme.colorScheme.background, RoundedCornerShape(4.dp))
+                                .padding(8.dp)
+                        ) {
+                            LazyColumn {
+                                item {
+                                    Text(
+                                        errorLog.takeLast(4000),
+                                        fontSize = 10.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (errorLog.isNotBlank()) {
+                        TextButton(onClick = {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("CornPluginErrors", errorLog))
+                            vm.emitMessage("Лог скопирован")
+                        }) { Text("Copy") }
+                        TextButton(onClick = { vm.clearPluginErrorLog() }) { Text("Clear") }
+                    }
+                    Button(onClick = { showErrorLog = false }) { Text(stringResource(R.string.close)) }
+                }
+            }
+        )
     }
 
     permPlugin?.let { current ->
@@ -197,7 +288,7 @@ fun PluginsScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "BedrockCraft plugins are declarative JSON only (no arbitrary code). Grant only the permissions you want this extension to use.",
+                        "Corn Plugins (.cornplug) — декларативный JSON без выполнения произвольного кода. Выдавайте только нужные разрешения.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -583,6 +674,188 @@ private fun PluginSdkTab(onCopySample: (String) -> Unit) {
                         }
                     }
                     Text(sampleJson, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CornPluginBuilderTab(
+    vm: MainViewModel,
+    onInstalled: () -> Unit
+) {
+    var name by remember { mutableStateOf("My Corn Plugin") }
+    var id by remember { mutableStateOf("user.custom.plugin") }
+    var version by remember { mutableStateOf("1.0.0") }
+    var author by remember { mutableStateOf("SeamedCorn17140") }
+    var description by remember { mutableStateOf("Мой пользовательский плагин .cornplug") }
+    var pluginType by remember { mutableStateOf(LauncherPluginType.WIDGET) }
+    var bannerText by remember { mutableStateOf("") }
+    var accentHex by remember { mutableStateOf("#D4A03E") }
+    var includeTheme by remember { mutableStateOf(false) }
+    var themeName by remember { mutableStateOf("My Corn Theme") }
+    var bgHex by remember { mutableStateOf("#0E0F12") }
+    var surfaceHex by remember { mutableStateOf("#15171B") }
+    var widgetTitle by remember { mutableStateOf("") }
+    var widgetBody by remember { mutableStateOf("") }
+    var widgetRoute by remember { mutableStateOf("forge") }
+    var actionResetCps by remember { mutableStateOf(false) }
+    var actionTimer by remember { mutableStateOf(false) }
+    var actionMute by remember { mutableStateOf(false) }
+
+    val buildManifest: () -> com.bedrockcraft.launcher.core.model.PluginManifest = {
+        val perms = mutableListOf<PluginPermission>()
+        if (bannerText.isNotBlank() || widgetTitle.isNotBlank()) perms.add(PluginPermission.HOME_WIDGET)
+        if (actionResetCps || actionTimer || actionMute) perms.add(PluginPermission.QUICK_MENU)
+        if (includeTheme) perms.add(PluginPermission.THEME_OVERRIDE)
+        val widgets = if (widgetTitle.isNotBlank()) listOf(
+            com.bedrockcraft.launcher.core.model.PluginWidgetSpec(
+                id = "w_custom_1",
+                title = widgetTitle.trim(),
+                body = widgetBody.trim().ifBlank { "Открыть раздел $widgetRoute" },
+                accentHex = accentHex,
+                targetRoute = widgetRoute
+            )
+        ) else emptyList()
+        val actions = buildList {
+            if (actionResetCps) add(com.bedrockcraft.launcher.core.model.PluginMenuActionSpec("qa_cps", "Reset CPS", "reset_cps"))
+            if (actionTimer) add(com.bedrockcraft.launcher.core.model.PluginMenuActionSpec("qa_timer", "Timer Toggle", "toggle_timer"))
+            if (actionMute) add(com.bedrockcraft.launcher.core.model.PluginMenuActionSpec("qa_mute", "Toggle Mic", "toggle_mute"))
+        }
+        val theme = if (includeTheme) CustomThemeTokens(
+            id = id.trim().lowercase().replace(Regex("[^a-z0-9_-]"), "_").ifBlank { "custom_corn_theme" },
+            name = themeName.trim().ifBlank { "Custom Corn Theme" },
+            primaryHex = accentHex,
+            secondaryHex = "#8C93A0",
+            bgHex = bgHex,
+            surfaceHex = surfaceHex,
+            surfaceHighHex = surfaceHex,
+            textHex = "#E8EAEE",
+            mutedTextHex = "#969CA8",
+            outlineHex = "#262A32",
+            cornerRadiusDp = 6,
+            isDark = true
+        ) else null
+        com.bedrockcraft.launcher.core.model.PluginManifest(
+            id = id.trim(),
+            name = name.trim(),
+            version = version.trim().ifBlank { "1.0.0" },
+            apiVersion = SUPPORTED_PLUGIN_API_VERSION,
+            author = author.trim().ifBlank { "User" },
+            description = description.trim(),
+            type = pluginType,
+            permissions = perms,
+            iconHex = accentHex,
+            themeTokens = theme,
+            homeBannerText = bannerText.trim().ifBlank { null },
+            extraWidgets = widgets,
+            quickMenuActions = actions
+        )
+    }
+
+    val currentValidation = remember(
+        name, id, version, author, description, pluginType, bannerText, accentHex,
+        includeTheme, themeName, bgHex, surfaceHex, widgetTitle, widgetBody, widgetRoute,
+        actionResetCps, actionTimer, actionMute
+    ) {
+        com.bedrockcraft.launcher.core.common.PluginStore.validateManifest(buildManifest())
+    }
+
+    val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) {
+            vm.exportCornPluginToUri(buildManifest(), uri)
+        }
+    }
+
+    LazyColumn(
+        contentPadding = PaddingValues(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        item {
+            Card(
+                shape = RoundedCornerShape(4.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline)
+            ) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Конструктор .cornplug", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Создайте, проверьте, установите или экспортируйте готовый плагин .cornplug прямо в лаунчере.",
+                        fontSize = 10.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(value = name, onValueChange = { name = it.take(60) }, label = { Text("Название") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(value = id, onValueChange = { id = it.take(64) }, label = { Text("ID (a-z0-9._-)") }, singleLine = true, modifier = Modifier.weight(1.4f))
+                        OutlinedTextField(value = version, onValueChange = { version = it.take(16) }, label = { Text("Версия") }, singleLine = true, modifier = Modifier.weight(0.6f))
+                    }
+                    OutlinedTextField(value = author, onValueChange = { author = it.take(48) }, label = { Text("Автор") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = description, onValueChange = { description = it.take(240) }, label = { Text("Описание") }, maxLines = 2, modifier = Modifier.fillMaxWidth())
+
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        LauncherPluginType.entries.forEach { t ->
+                            FilterChip(selected = pluginType == t, onClick = { pluginType = t }, label = { Text(t.name, fontSize = 10.sp) })
+                        }
+                    }
+
+                    com.bedrockcraft.launcher.ui.components.VisualColorPicker("Цвет акцента / иконки", accentHex, { accentHex = it })
+
+                    OutlinedTextField(value = bannerText, onValueChange = { bannerText = it.take(96) }, label = { Text("Баннер на главной (необязательно)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Включить тему плагина", fontSize = 11.5.sp)
+                        Switch(checked = includeTheme, onCheckedChange = { includeTheme = it })
+                    }
+                    if (includeTheme) {
+                        OutlinedTextField(value = themeName, onValueChange = { themeName = it.take(40) }, label = { Text("Название темы") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        com.bedrockcraft.launcher.ui.components.VisualColorPicker("Фон темы", bgHex, { bgHex = it })
+                        com.bedrockcraft.launcher.ui.components.VisualColorPicker("Поверхность темы", surfaceHex, { surfaceHex = it })
+                    }
+
+                    OutlinedTextField(value = widgetTitle, onValueChange = { widgetTitle = it.take(48) }, label = { Text("Виджет: заголовок (необязательно)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    if (widgetTitle.isNotBlank()) {
+                        OutlinedTextField(value = widgetBody, onValueChange = { widgetBody = it.take(140) }, label = { Text("Виджет: описание") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            listOf("forge", "voice", "performance", "versions", "addons", "settings").forEach { r ->
+                                FilterChip(selected = widgetRoute == r, onClick = { widgetRoute = r }, label = { Text(r, fontSize = 10.sp) })
+                            }
+                        }
+                    }
+
+                    Text("Быстрые действия меню", fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        FilterChip(selected = actionResetCps, onClick = { actionResetCps = !actionResetCps }, label = { Text("Reset CPS", fontSize = 10.sp) })
+                        FilterChip(selected = actionTimer, onClick = { actionTimer = !actionTimer }, label = { Text("Timer", fontSize = 10.sp) })
+                        FilterChip(selected = actionMute, onClick = { actionMute = !actionMute }, label = { Text("Mute Mic", fontSize = 10.sp) })
+                    }
+
+                    Text(
+                        text = if (currentValidation.isSuccess) "Валидация пройдена (API v$SUPPORTED_PLUGIN_API_VERSION)"
+                        else "Ошибка: ${currentValidation.exceptionOrNull()?.message}",
+                        fontSize = 10.5.sp,
+                        color = if (currentValidation.isSuccess) MaterialTheme.colorScheme.primary else BedrockColors.Danger
+                    )
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Button(
+                            onClick = {
+                                vm.buildAndInstallCornPlugin(buildManifest(), enableNow = true)
+                                onInstalled()
+                            },
+                            enabled = currentValidation.isSuccess,
+                            shape = RoundedCornerShape(4.dp),
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Собрать и установить", maxLines = 1, fontSize = 11.sp) }
+                        OutlinedButton(
+                            onClick = {
+                                val fileId = id.trim().ifBlank { "custom_plugin" }.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                                exportPicker.launch("$fileId.cornplug")
+                            },
+                            enabled = currentValidation.isSuccess,
+                            shape = RoundedCornerShape(4.dp)
+                        ) { Text("Экспорт .cornplug", maxLines = 1, fontSize = 11.sp) }
+                    }
                 }
             }
         }

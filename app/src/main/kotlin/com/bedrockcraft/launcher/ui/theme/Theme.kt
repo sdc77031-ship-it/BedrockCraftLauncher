@@ -16,76 +16,105 @@ import androidx.compose.ui.unit.sp
 import com.bedrockcraft.launcher.core.model.AppThemeMode
 import com.bedrockcraft.launcher.core.model.CustomThemeTokens
 
-object BedrockColors {
-    // Restrained Minecraft client palette (Prism / Modrinth / LeviLauncher)
-    val Emerald = Color(0xFF1F9D55)
-    val EmeraldBright = Color(0xFF23AE5F)
-    val EmeraldDark = Color(0xFF187C43)
-    val Teal = Color(0xFF2D8482)
-    val TealGlow = Color(0xFF3E9C9A)
-    val Danger = Color(0xFFC94A4A)
-    val Warning = Color(0xFFC78D2E)
-    val Info = Color(0xFF4B8FBE)
+/**
+ * Unified Corn Launcher ("Кукурузный Лаунчер") design tokens.
+ * Single muted warm corn-amber accent on calm neutral charcoal surfaces (zero neon/teal/rainbow).
+ */
+object CornTokens {
+    val Amber = Color(0xFFD4A03E)
+    val AmberBright = Color(0xFFE2B355)
+    val AmberDark = Color(0xFF9E731E)
+    val AmberContainerDark = Color(0xFF2B2416)
+    val AmberContainerLight = Color(0xFFF3E6CA)
 
-    // Neutral slate-charcoal desktop client surfaces (zero neon / zero pure black glare)
-    val DarkBg = Color(0xFF0F1013)
-    val DarkSidebar = Color(0xFF14161A)
-    val DarkSurface = Color(0xFF15171C)
-    val DarkSurfaceHigh = Color(0xFF1C1F26)
-    val DarkSurfaceElevated = Color(0xFF232730)
-    val DarkOutline = Color(0xFF242830)
-    val DarkText = Color(0xFFE6E8EC)
-    val DarkTextMuted = Color(0xFF8F96A3)
+    val NeutralDarkBg = Color(0xFF0E0F12)
+    val NeutralDarkSidebar = Color(0xFF121418)
+    val NeutralDarkSurface = Color(0xFF15171B)
+    val NeutralDarkSurfaceHigh = Color(0xFF1C1F25)
+    val NeutralDarkSurfaceElevated = Color(0xFF22262E)
+    val NeutralDarkOutline = Color(0xFF262A32)
+    val NeutralDarkText = Color(0xFFE8EAEE)
+    val NeutralDarkMuted = Color(0xFF969CA8)
+
+    val NeutralLightBg = Color(0xFFF4F5F7)
+    val NeutralLightSidebar = Color(0xFFEBEDF1)
+    val NeutralLightSurface = Color(0xFFFFFFFF)
+    val NeutralLightSurfaceHigh = Color(0xFFECEEF2)
+    val NeutralLightOutline = Color(0xFFD2D6DE)
+    val NeutralLightText = Color(0xFF14161A)
+    val NeutralLightMuted = Color(0xFF565E6B)
+}
+
+object BedrockColors {
+    // Harmonized aliases pointing to CornTokens so every screen shares one cohesive accent
+    val Emerald = CornTokens.Amber
+    val EmeraldBright = CornTokens.AmberBright
+    val EmeraldDark = CornTokens.AmberDark
+    val Teal = Color(0xFF8C93A0)
+    val TealGlow = Color(0xFFA7AEBA)
+    val Danger = Color(0xFFC94A4A)
+    val Warning = Color(0xFFD4A03E)
+    val Info = Color(0xFF6B8FB8)
+
+    // Neutral charcoal surfaces
+    val DarkBg = CornTokens.NeutralDarkBg
+    val DarkSidebar = CornTokens.NeutralDarkSidebar
+    val DarkSurface = CornTokens.NeutralDarkSurface
+    val DarkSurfaceHigh = CornTokens.NeutralDarkSurfaceHigh
+    val DarkSurfaceElevated = CornTokens.NeutralDarkSurfaceElevated
+    val DarkOutline = CornTokens.NeutralDarkOutline
+    val DarkText = CornTokens.NeutralDarkText
+    val DarkTextMuted = CornTokens.NeutralDarkMuted
 
     // Neutral clean light palette
-    val LightBg = Color(0xFFF3F4F6)
-    val LightSidebar = Color(0xFFEAECEF)
-    val LightSurface = Color(0xFFFFFFFF)
-    val LightSurfaceHigh = Color(0xFFECEEF1)
-    val LightOutline = Color(0xFFD0D5DD)
-    val LightText = Color(0xFF14171A)
-    val LightTextMuted = Color(0xFF5A6270)
+    val LightBg = CornTokens.NeutralLightBg
+    val LightSidebar = CornTokens.NeutralLightSidebar
+    val LightSurface = CornTokens.NeutralLightSurface
+    val LightSurfaceHigh = CornTokens.NeutralLightSurfaceHigh
+    val LightOutline = CornTokens.NeutralLightOutline
+    val LightText = CornTokens.NeutralLightText
+    val LightTextMuted = CornTokens.NeutralLightMuted
 }
 
 private val DarkScheme = darkColorScheme(
-    primary = BedrockColors.Emerald,
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFF162A1F),
-    onPrimaryContainer = Color(0xFFC8EBD5),
-    secondary = BedrockColors.Teal,
-    onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFF172526),
-    onSecondaryContainer = Color(0xFFBBDEDE),
+    primary = CornTokens.Amber,
+    onPrimary = Color(0xFF14110A),
+    primaryContainer = CornTokens.AmberContainerDark,
+    onPrimaryContainer = Color(0xFFF1E0B8),
+    secondary = Color(0xFF8C93A0),
+    onSecondary = Color(0xFF121418),
+    secondaryContainer = Color(0xFF20232A),
+    onSecondaryContainer = Color(0xFFD4D8DF),
     tertiary = Color(0xFFB5BDC9),
-    background = BedrockColors.DarkBg,
-    onBackground = BedrockColors.DarkText,
-    surface = BedrockColors.DarkSurface,
-    onSurface = BedrockColors.DarkText,
-    surfaceVariant = BedrockColors.DarkSurfaceHigh,
-    onSurfaceVariant = BedrockColors.DarkTextMuted,
-    outline = BedrockColors.DarkOutline,
-    outlineVariant = Color(0xFF1C1F26),
+    background = CornTokens.NeutralDarkBg,
+    onBackground = CornTokens.NeutralDarkText,
+    surface = CornTokens.NeutralDarkSurface,
+    onSurface = CornTokens.NeutralDarkText,
+    surfaceVariant = CornTokens.NeutralDarkSurfaceHigh,
+    onSurfaceVariant = CornTokens.NeutralDarkMuted,
+    outline = CornTokens.NeutralDarkOutline,
+    outlineVariant = Color(0xFF1E2128),
     error = BedrockColors.Danger
 )
 
 private val LightScheme = lightColorScheme(
-    primary = BedrockColors.EmeraldDark,
+    primary = CornTokens.AmberDark,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFDCF2E5),
-    onPrimaryContainer = Color(0xFF0A331A),
-    secondary = Color(0xFF236E6C),
+    primaryContainer = CornTokens.AmberContainerLight,
+    onPrimaryContainer = Color(0xFF332508),
+    secondary = Color(0xFF565E6B),
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFD8ECEB),
-    onSecondaryContainer = Color(0xFF0B2F2D),
+    secondaryContainer = Color(0xFFE4E7EC),
+    onSecondaryContainer = Color(0xFF1A1D24),
     tertiary = Color(0xFF475569),
-    background = BedrockColors.LightBg,
-    onBackground = BedrockColors.LightText,
-    surface = BedrockColors.LightSurface,
-    onSurface = BedrockColors.LightText,
-    surfaceVariant = BedrockColors.LightSurfaceHigh,
-    onSurfaceVariant = BedrockColors.LightTextMuted,
-    outline = BedrockColors.LightOutline,
-    outlineVariant = Color(0xFFE3E6EA),
+    background = CornTokens.NeutralLightBg,
+    onBackground = CornTokens.NeutralLightText,
+    surface = CornTokens.NeutralLightSurface,
+    onSurface = CornTokens.NeutralLightText,
+    surfaceVariant = CornTokens.NeutralLightSurfaceHigh,
+    onSurfaceVariant = CornTokens.NeutralLightMuted,
+    outline = CornTokens.NeutralLightOutline,
+    outlineVariant = Color(0xFFE2E5EB),
     error = BedrockColors.Danger
 )
 

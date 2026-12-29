@@ -213,7 +213,9 @@ data class PluginManifest(
     val extraWidgets: List<PluginWidgetSpec> = emptyList(),
     val quickMenuActions: List<PluginMenuActionSpec> = emptyList(),
     val catalogFeedUrl: String? = null,
-    val hudPresetName: String? = null
+    val hudPresetName: String? = null,
+    val entryPoint: String? = null,
+    val dependencies: List<String> = emptyList()
 )
 
 data class InstalledPlugin(
@@ -223,6 +225,7 @@ data class InstalledPlugin(
     val source: String = "catalog",
     val installedAt: Long = System.currentTimeMillis(),
     val lastError: String? = null,
+    val crashCount: Int = 0,
     val safeModeDisabled: Boolean = false,
     val latestVersion: String? = null
 ) {

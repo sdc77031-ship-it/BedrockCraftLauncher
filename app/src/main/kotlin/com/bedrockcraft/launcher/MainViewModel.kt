@@ -164,6 +164,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _activeThemeId = MutableStateFlow<String?>(null)
     val activeThemeId: StateFlow<String?> = _activeThemeId.asStateFlow()
 
+    private val _pluginSafeMode = MutableStateFlow(false)
+    val pluginSafeMode: StateFlow<Boolean> = _pluginSafeMode.asStateFlow()
+
+    private val _pluginErrorLog = MutableStateFlow("")
+    val pluginErrorLog: StateFlow<String> = _pluginErrorLog.asStateFlow()
+
+    // Single-threaded dispatcher prevents concurrent .tmp write races on rapid slider drags
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val storageDispatcher = kotlinx.coroutines.Dispatchers.IO.limitedParallelism(1)
+
     // Stage 4: Custom Backgrounds, Video Backgrounds, Custom HUD Editor & Appearance Profiles
     private val _appearanceProfiles = MutableStateFlow<List<com.bedrockcraft.launcher.core.model.AppearanceProfile>>(emptyList())
     val appearanceProfiles: StateFlow<List<com.bedrockcraft.launcher.core.model.AppearanceProfile>> = _appearanceProfiles.asStateFlow()
@@ -830,6 +840,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _forgeItems.value = initial
             _controlProfiles.value = com.bedrockcraft.launcher.core.common.ControlProfileStore.loadAll(app)
             _installedPlugins.value = com.bedrockcraft.launcher.core.common.PluginStore.loadInstalled(app)
+            _pluginSafeMode.value = com.bedrockcraft.launcher.core.common.PluginStore.isSafeMode(app)
+            _pluginErrorLog.value = com.bedrockcraft.launcher.core.common.PluginStore.readErrorLog(app)
             _customThemes.value = com.bedrockcraft.launcher.core.common.PluginStore.loadCustomThemes(app)
             _activeThemeId.value = com.bedrockcraft.launcher.core.common.PluginStore.readActiveThemeId(app)
             _appearanceProfiles.value = com.bedrockcraft.launcher.core.common.AppearanceStore.loadAll(app)
@@ -1072,43 +1084,123 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         emitMessage("In-Game Menu overlay stopped")
     }
 
-    // ---- Stage 3: Safe Declarative Plugins & Custom Themes ----
+    // ---- Stage 3 / Corn Plugin: Safe Declarative Plugins & Custom Themes ----
     fun installPluginFromCatalog(manifest: com.bedrockcraft.launcher.core.model.PluginManifest) {
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            com.bedrockcraft.launcher.core.common.PluginStore.installFromCatalog(app, manifest)
-                .onSuccess { updated ->
-                    _installedPlugins.value = updated
-                    if (manifest.themeTokens != null) {
-                        applyTheme(manifest.themeTokens!!.id)
-                    }
-                    emitMessage("Installed plugin: ${manifest.name}")
+        viewModelScope.launch(storageDispatcher) {
+            runCatching {
+                com.bedrockcraft.launcher.core.common.PluginStore.installFromCatalog(app, manifest).getOrThrow()
+            }.onSuccess { updated ->
+                _installedPlugins.value = updated
+                val theme = manifest.themeTokens
+                if (theme != null && !_pluginSafeMode.value) {
+                    applyTheme(theme.id)
                 }
-                .onFailure { emitMessage("Plugin error: ${it.localizedMessage}") }
+                emitMessage("Плагин установлен: ${manifest.name}")
+            }.onFailure { err ->
+                com.bedrockcraft.launcher.core.common.PluginStore.appendErrorLog(app, manifest.id, "install_catalog", err.message ?: "Error", err)
+                _pluginErrorLog.value = com.bedrockcraft.launcher.core.common.PluginStore.readErrorLog(app)
+                emitMessage("Ошибка плагина: ${err.localizedMessage}")
+            }
+        }
+    }
+
+    fun buildAndInstallCornPlugin(
+        manifest: com.bedrockcraft.launcher.core.model.PluginManifest,
+        enableNow: Boolean = true
+    ) {
+        viewModelScope.launch(storageDispatcher) {
+            com.bedrockcraft.launcher.core.common.PluginStore.installBuiltManifest(app, manifest, enableNow)
+                .onSuccess { entry ->
+                    _installedPlugins.value = com.bedrockcraft.launcher.core.common.PluginStore.loadInstalled(app)
+                    val theme = entry.manifest.themeTokens
+                    if (enableNow && theme != null && !_pluginSafeMode.value) {
+                        applyTheme(theme.id)
+                    }
+                    emitMessage("Плагин ${entry.manifest.name} создан и установлен")
+                }
+                .onFailure { err ->
+                    _pluginErrorLog.value = com.bedrockcraft.launcher.core.common.PluginStore.readErrorLog(app)
+                    emitMessage("Ошибка сборки плагина: ${err.localizedMessage}")
+                }
+        }
+    }
+
+    fun exportCornPluginToUri(
+        manifest: com.bedrockcraft.launcher.core.model.PluginManifest,
+        uri: Uri
+    ) {
+        viewModelScope.launch(storageDispatcher) {
+            runCatching {
+                val json = com.bedrockcraft.launcher.core.common.PluginStore.exportManifestJson(manifest)
+                val out = app.contentResolver.openOutputStream(uri)
+                    ?: throw IllegalStateException("Не удалось открыть файл для записи")
+                out.use { it.write(json.toByteArray(Charsets.UTF_8)) }
+            }.onSuccess {
+                emitMessage("Экспортирован ${manifest.id}.cornplug")
+            }.onFailure { err ->
+                emitMessage("Ошибка экспорта: ${err.localizedMessage}")
+            }
         }
     }
 
     fun importPluginFromUri(uri: Uri) {
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        viewModelScope.launch(storageDispatcher) {
             com.bedrockcraft.launcher.core.common.PluginStore.importFromUri(app, uri)
                 .onSuccess { installed ->
                     _installedPlugins.value = com.bedrockcraft.launcher.core.common.PluginStore.loadInstalled(app)
-                    emitMessage("Imported ${installed.manifest.name} (review permissions to enable)")
+                    val depNote = if (!installed.lastError.isNullOrBlank()) " (${installed.lastError})" else ""
+                    emitMessage("Импортирован ${installed.manifest.name}$depNote — проверьте разрешения")
                 }
-                .onFailure { emitMessage("Rejected plugin: ${it.localizedMessage}") }
+                .onFailure { err ->
+                    _pluginErrorLog.value = com.bedrockcraft.launcher.core.common.PluginStore.readErrorLog(app)
+                    emitMessage("Плагин отклонён: ${err.localizedMessage}")
+                }
         }
     }
 
     fun togglePlugin(pluginId: String, enabled: Boolean) {
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            _installedPlugins.value = com.bedrockcraft.launcher.core.common.PluginStore.toggleEnabled(app, pluginId, enabled)
-            val plugin = _installedPlugins.value.firstOrNull { it.manifest.id == pluginId }
-            if (enabled && plugin?.manifest?.themeTokens != null &&
-                plugin.grantedPermissions.contains(com.bedrockcraft.launcher.core.model.PluginPermission.THEME_OVERRIDE)
-            ) {
-                applyTheme(plugin.manifest.themeTokens!!.id)
-            } else if (!enabled && plugin?.manifest?.themeTokens?.id == _activeThemeId.value) {
-                applyTheme(null)
+        viewModelScope.launch(storageDispatcher) {
+            runCatching {
+                _installedPlugins.value = com.bedrockcraft.launcher.core.common.PluginStore.toggleEnabled(app, pluginId, enabled)
+                val plugin = _installedPlugins.value.firstOrNull { it.manifest.id == pluginId }
+                val theme = plugin?.manifest?.themeTokens
+                if (enabled && !_pluginSafeMode.value && theme != null &&
+                    plugin.grantedPermissions.contains(com.bedrockcraft.launcher.core.model.PluginPermission.THEME_OVERRIDE)
+                ) {
+                    applyTheme(theme.id)
+                } else if (!enabled && theme?.id == _activeThemeId.value) {
+                    applyTheme(null)
+                }
+            }.onFailure { err ->
+                _installedPlugins.value = com.bedrockcraft.launcher.core.common.PluginStore.recordErrorAndDisable(
+                    app, pluginId, err.message ?: "Toggle failed", "toggle", err
+                )
+                _pluginErrorLog.value = com.bedrockcraft.launcher.core.common.PluginStore.readErrorLog(app)
+                emitMessage("Плагин отключён из-за ошибки: ${err.localizedMessage}")
             }
+        }
+    }
+
+    fun setPluginSafeMode(enabled: Boolean) {
+        viewModelScope.launch(storageDispatcher) {
+            com.bedrockcraft.launcher.core.common.PluginStore.setSafeMode(app, enabled)
+            _pluginSafeMode.value = enabled
+            if (enabled) applyTheme(null)
+            emitMessage(if (enabled) "Безопасный режим: плагины отключены" else "Безопасный режим выключен")
+        }
+    }
+
+    fun refreshPluginErrorLog() {
+        viewModelScope.launch(storageDispatcher) {
+            _pluginErrorLog.value = com.bedrockcraft.launcher.core.common.PluginStore.readErrorLog(app)
+        }
+    }
+
+    fun clearPluginErrorLog() {
+        viewModelScope.launch(storageDispatcher) {
+            com.bedrockcraft.launcher.core.common.PluginStore.clearErrorLog(app)
+            _pluginErrorLog.value = ""
+            emitMessage("Журнал ошибок плагинов очищен")
         }
     }
 
@@ -1117,19 +1209,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         permission: com.bedrockcraft.launcher.core.model.PluginPermission,
         granted: Boolean
     ) {
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        viewModelScope.launch(storageDispatcher) {
             _installedPlugins.value = com.bedrockcraft.launcher.core.common.PluginStore.updatePermission(app, pluginId, permission, granted)
         }
     }
 
     fun uninstallPlugin(pluginId: String) {
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        viewModelScope.launch(storageDispatcher) {
             val removed = _installedPlugins.value.firstOrNull { it.manifest.id == pluginId }
             _installedPlugins.value = com.bedrockcraft.launcher.core.common.PluginStore.uninstall(app, pluginId)
             if (removed?.manifest?.themeTokens?.id == _activeThemeId.value) {
                 applyTheme(null)
             }
-            emitMessage("Plugin removed")
+            emitMessage("Плагин удалён")
         }
     }
 
@@ -1180,13 +1272,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             ?: com.bedrockcraft.launcher.core.common.AppearanceStore.presetMinimal()
 
     fun saveAppearanceProfile(profile: com.bedrockcraft.launcher.core.model.AppearanceProfile) {
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            _appearanceProfiles.value = com.bedrockcraft.launcher.core.common.AppearanceStore.saveProfile(app, profile)
+        // Optimistic immediate UI update so sliders feel instantaneous with zero race/lag
+        val clean = com.bedrockcraft.launcher.core.common.AppearanceStore.sanitizeProfile(profile)
+        val cur = _appearanceProfiles.value.toMutableList()
+        val idx = cur.indexOfFirst { it.id == clean.id }
+        if (idx >= 0) cur[idx] = clean else cur.add(clean)
+        _appearanceProfiles.value = cur
+        val vc = clean.virtualControls
+        if (clean.isActive && vc != null) {
+            _gameControls.value = vc
+        }
+        viewModelScope.launch(storageDispatcher) {
+            _appearanceProfiles.value = com.bedrockcraft.launcher.core.common.AppearanceStore.saveProfile(app, clean)
         }
     }
 
     fun selectAppearanceProfile(profileId: String) {
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        viewModelScope.launch(storageDispatcher) {
             _appearanceProfiles.value = com.bedrockcraft.launcher.core.common.AppearanceStore.setActive(app, profileId)
             _gameControls.value = com.bedrockcraft.launcher.core.common.GameControlsStore.load(app)
             val active = _appearanceProfiles.value.firstOrNull { it.isActive }
@@ -1195,14 +1297,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun duplicateAppearanceProfile(profileId: String) {
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        viewModelScope.launch(storageDispatcher) {
             _appearanceProfiles.value = com.bedrockcraft.launcher.core.common.AppearanceStore.duplicateProfile(app, profileId)
             emitMessage("Profile duplicated")
         }
     }
 
     fun createAppearanceProfile(name: String, cloneActive: Boolean = true) {
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        viewModelScope.launch(storageDispatcher) {
             val base = if (cloneActive) activeAppearanceProfile() else com.bedrockcraft.launcher.core.common.AppearanceStore.presetMinimal()
             _appearanceProfiles.value = com.bedrockcraft.launcher.core.common.AppearanceStore.createProfile(app, name, base)
             emitMessage("Created profile: $name")
@@ -1210,13 +1312,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun renameAppearanceProfile(profileId: String, newName: String) {
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        viewModelScope.launch(storageDispatcher) {
             _appearanceProfiles.value = com.bedrockcraft.launcher.core.common.AppearanceStore.renameProfile(app, profileId, newName)
         }
     }
 
     fun deleteAppearanceProfile(profileId: String) {
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        viewModelScope.launch(storageDispatcher) {
             _appearanceProfiles.value = com.bedrockcraft.launcher.core.common.AppearanceStore.deleteProfile(app, profileId)
             _gameControls.value = com.bedrockcraft.launcher.core.common.GameControlsStore.load(app)
         }
@@ -1344,6 +1446,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val type = if (isVideo) com.bedrockcraft.launcher.core.model.HudWidgetType.VIDEO_WIDGET
                 else com.bedrockcraft.launcher.core.model.HudWidgetType.IMAGE_WIDGET
                 val existingCount = current.hudWidgets.count { it.type == type } + 1
+                val staggeredY = (0.06f + (existingCount - 1) * 0.14f).coerceIn(0.02f, 0.80f)
                 val w = com.bedrockcraft.launcher.core.common.AppearanceStore.createDefaultWidget(type).copy(
                     label = if (isVideo) "Video $existingCount" else "Image $existingCount",
                     mediaPath = media.localPath,
@@ -1352,8 +1455,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     mediaEndMs = media.durationMs,
                     mediaPlaying = true,
                     mediaAutoPlay = true,
-                    xFraction = 0.5f,
-                    yFraction = 0.5f
+                    mediaScaleMode = com.bedrockcraft.launcher.core.model.BackgroundScaleMode.FIT,
+                    cornerRadiusDp = 0,
+                    bgAlpha = 0f,
+                    borderWidthDp = 0f,
+                    anchor = com.bedrockcraft.launcher.core.model.HudAnchor.TOP_RIGHT,
+                    xFraction = 0.04f,
+                    yFraction = staggeredY
                 )
                 _appearanceProfiles.value = com.bedrockcraft.launcher.core.common.AppearanceStore.saveProfile(
                     app,
@@ -1537,14 +1645,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val gameControls: StateFlow<com.bedrockcraft.launcher.core.model.GameControlsConfig> = _gameControls.asStateFlow()
 
     fun reloadGameControls() {
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        viewModelScope.launch(storageDispatcher) {
             _gameControls.value = com.bedrockcraft.launcher.core.common.GameControlsStore.load(app)
         }
     }
 
     fun saveGameControls(config: com.bedrockcraft.launcher.core.model.GameControlsConfig) {
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            val saved = com.bedrockcraft.launcher.core.common.GameControlsStore.save(app, config)
+        val clean = com.bedrockcraft.launcher.core.common.GameControlsStore.sanitize(config)
+        _gameControls.value = clean
+        viewModelScope.launch(storageDispatcher) {
+            val saved = com.bedrockcraft.launcher.core.common.GameControlsStore.save(app, clean)
             _gameControls.value = saved
             _appearanceProfiles.value = com.bedrockcraft.launcher.core.common.AppearanceStore.syncControlsToActiveProfile(app, saved)
         }

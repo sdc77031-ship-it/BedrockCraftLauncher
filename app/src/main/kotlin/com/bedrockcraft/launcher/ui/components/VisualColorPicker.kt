@@ -22,10 +22,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -43,47 +46,45 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /**
- * Pure visual color picker — ZERO `#` hex text or typing anywhere in the UI.
- * Features:
- * - 2D Saturation / Brightness touch pad
- * - Rainbow Hue bar
- * - Manual sliders: Saturation, Brightness (Value), Gamma curve (0.4..2.4), and RGB (0..255)
- * - Curated palettes: NEON, PASTEL, CLASSIC
- * - Emits `#RRGGBB` strictly internally for storage compatibility
+ * Visual color picker with stable drag state (no HSV feedback loop or double-gamma jump):
+ * - Separates local interactive HSV/gamma state from incoming `currentHex` round-trips
+ * - Guarantees final commit via `onColorCommitted` / `onValueChangeFinished`
+ * - Uses `rememberUpdatedState` inside gesture handlers so closures are never stale
+ * - Zero `#` hex typing anywhere in the UI; emits `#RRGGBB` internally for storage
  */
 object ColorPalettePresets {
     val NEON = listOf(
-        Color(0xFF00FF87), // Neon Mint
-        Color(0xFF39FF14), // Electric Lime
-        Color(0xFF00F5FF), // Neon Cyan
-        Color(0xFF00A3FF), // Neon Blue
-        Color(0xFFB517FF), // Neon Violet
-        Color(0xFFFF2EE6), // Hot Pink
-        Color(0xFFFF0055), // Neon Crimson
-        Color(0xFFFF6B00), // Neon Orange
-        Color(0xFFFFEA00)  // Neon Yellow
+        Color(0xFF00FF87),
+        Color(0xFF39FF14),
+        Color(0xFF00F5FF),
+        Color(0xFF00A3FF),
+        Color(0xFFB517FF),
+        Color(0xFFFF2EE6),
+        Color(0xFFFF0055),
+        Color(0xFFFF6B00),
+        Color(0xFFFFEA00)
     )
 
     val PASTEL = listOf(
-        Color(0xFFFFB3BA), // Soft Rose
-        Color(0xFFFFDFBA), // Peach
-        Color(0xFFFFFFBA), // Soft Butter
-        Color(0xFFBAFFC9), // Pastel Mint
-        Color(0xFFBAE1FF), // Sky Blue
-        Color(0xFFD9B8FF), // Lavender
-        Color(0xFFFFC8F0)  // Lilac Pink
+        Color(0xFFFFB3BA),
+        Color(0xFFFFDFBA),
+        Color(0xFFFFFFBA),
+        Color(0xFFBAFFC9),
+        Color(0xFFBAE1FF),
+        Color(0xFFD9B8FF),
+        Color(0xFFFFC8F0)
     )
 
     val CLASSIC = listOf(
         Color(0xFFFFFFFF),
         Color(0xFFD0D5DD),
         Color(0xFF6B7280),
-        Color(0xFF1F9D55),
-        Color(0xFF2D8482),
-        Color(0xFF3B82F6),
+        Color(0xFFD4A03E), // Corn amber accent
+        Color(0xFF3C8527),
+        Color(0xFF4B8FBE),
         Color(0xFF8B5CF6),
-        Color(0xFFE11D48),
-        Color(0xFFF59E0B),
+        Color(0xFFC94A4A),
+        Color(0xFF1C1F25),
         Color(0xFF14161A),
         Color(0xFF000000)
     )
@@ -105,7 +106,7 @@ fun colorToHexString(color: Color): String {
     return String.format("#%06X", argb)
 }
 
-fun hexToColorSafe(hex: String, fallback: Color = Color(0xFF1F9D55)): Color =
+fun hexToColorSafe(hex: String, fallback: Color = Color(0xFFD4A03E)): Color =
     runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(fallback)
 
 @Composable
@@ -115,38 +116,53 @@ fun VisualColorPicker(
     onColorChanged: (String) -> Unit,
     modifier: Modifier = Modifier,
     showGammaSlider: Boolean = true,
-    showRgbToggle: Boolean = true
+    showRgbToggle: Boolean = true,
+    defaultHex: String? = null,
+    onColorCommitted: ((String) -> Unit)? = null
 ) {
-    val initialColor = remember(currentHex) { hexToColorSafe(currentHex) }
-
-    var hue by remember(currentHex.lowercase()) {
-        val arr = FloatArray(3)
-        android.graphics.Color.colorToHSV(initialColor.toArgb(), arr)
-        mutableFloatStateOf(arr[0])
+    val initArr = remember {
+        val c = hexToColorSafe(currentHex)
+        FloatArray(3).also { android.graphics.Color.colorToHSV(c.toArgb(), it) }
     }
-    var sat by remember(currentHex.lowercase()) {
-        val arr = FloatArray(3)
-        android.graphics.Color.colorToHSV(initialColor.toArgb(), arr)
-        mutableFloatStateOf(arr[1])
-    }
-    var value by remember(currentHex.lowercase()) {
-        val arr = FloatArray(3)
-        android.graphics.Color.colorToHSV(initialColor.toArgb(), arr)
-        mutableFloatStateOf(arr[2])
-    }
+    var hue by remember { mutableFloatStateOf(initArr[0]) }
+    var sat by remember { mutableFloatStateOf(initArr[1]) }
+    var value by remember { mutableFloatStateOf(initArr[2]) }
     var gamma by remember { mutableFloatStateOf(1.0f) }
     var showRgb by remember { mutableStateOf(false) }
 
-    fun currentOutputColor(): Color {
-        val base = Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, value)))
-        return if (showGammaSlider) applyGammaToColor(base, gamma) else base
+    // Tracks the last hex we emitted ourselves so parent round-trips never reset HSV/gamma
+    var lastEmittedHex by remember { mutableStateOf(currentHex.uppercase()) }
+
+    LaunchedEffect(currentHex) {
+        val normalized = currentHex.trim().uppercase()
+        if (normalized != lastEmittedHex) {
+            val c = hexToColorSafe(normalized)
+            val arr = FloatArray(3)
+            android.graphics.Color.colorToHSV(c.toArgb(), arr)
+            hue = arr[0]
+            sat = arr[1]
+            value = arr[2]
+            gamma = 1.0f
+            lastEmittedHex = normalized
+        }
     }
 
-    fun emit() {
-        onColorChanged(colorToHexString(currentOutputColor()))
+    val latestOnChanged by rememberUpdatedState(onColorChanged)
+    val latestOnCommitted by rememberUpdatedState(onColorCommitted)
+
+    fun computeOutput(h: Float, s: Float, v: Float, g: Float): Color {
+        val base = Color(android.graphics.Color.HSVToColor(floatArrayOf(h.coerceIn(0f, 359.9f), s.coerceIn(0f, 1f), v.coerceIn(0f, 1f))))
+        return if (showGammaSlider) applyGammaToColor(base, g) else base
     }
 
-    fun setFromRgb(r: Float, g: Float, b: Float) {
+    fun emit(commit: Boolean = false) {
+        val hex = colorToHexString(computeOutput(hue, sat, value, gamma))
+        lastEmittedHex = hex.uppercase()
+        latestOnChanged(hex)
+        if (commit) latestOnCommitted?.invoke(hex)
+    }
+
+    fun setFromRgb(r: Float, g: Float, b: Float, commit: Boolean = false) {
         val c = Color(r.coerceIn(0f, 1f), g.coerceIn(0f, 1f), b.coerceIn(0f, 1f))
         val arr = FloatArray(3)
         android.graphics.Color.colorToHSV(c.toArgb(), arr)
@@ -154,7 +170,10 @@ fun VisualColorPicker(
         sat = arr[1]
         value = arr[2]
         gamma = 1.0f
-        onColorChanged(colorToHexString(c))
+        val hex = colorToHexString(c)
+        lastEmittedHex = hex.uppercase()
+        latestOnChanged(hex)
+        if (commit) latestOnCommitted?.invoke(hex)
     }
 
     fun pickColor(c: Color) {
@@ -164,21 +183,25 @@ fun VisualColorPicker(
         sat = arr[1]
         value = arr[2]
         gamma = 1.0f
-        onColorChanged(colorToHexString(c))
+        val hex = colorToHexString(c)
+        lastEmittedHex = hex.uppercase()
+        latestOnChanged(hex)
+        latestOnCommitted?.invoke(hex)
     }
 
-    val previewColor = remember(hue, sat, value, gamma, showGammaSlider) { currentOutputColor() }
+    val previewColor = remember(hue, sat, value, gamma, showGammaSlider) {
+        computeOutput(hue, sat, value, gamma)
+    }
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(4.dp))
             .background(MaterialTheme.colorScheme.surface)
-            .border(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
+            .border(0.75.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(4.dp))
             .padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        // Header + live swatch + optional RGB mode toggle
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -186,6 +209,18 @@ fun VisualColorPicker(
         ) {
             Text(title, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (defaultHex != null) {
+                    Text(
+                        text = "Reset",
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(3.dp))
+                            .border(0.5.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(3.dp))
+                            .clickable { pickColor(hexToColorSafe(defaultHex)) }
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
                 if (showRgbToggle) {
                     Text(
                         text = if (showRgb) "HSV" else "RGB",
@@ -201,7 +236,7 @@ fun VisualColorPicker(
                 }
                 Box(
                     modifier = Modifier
-                        .width(44.dp)
+                        .width(42.dp)
                         .height(18.dp)
                         .clip(RoundedCornerShape(3.dp))
                         .background(previewColor)
@@ -211,27 +246,29 @@ fun VisualColorPicker(
         }
 
         if (!showRgb) {
-            // 2D Saturation x Brightness touch box
             val hueColor = remember(hue) { Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, 1f, 1f))) }
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(92.dp)
+                    .height(88.dp)
                     .clip(RoundedCornerShape(3.dp))
                     .border(0.75.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(3.dp))
-                    .pointerInput(Unit) {
+                    .pointerInput(showGammaSlider) {
                         detectTapGestures { pos ->
                             sat = (pos.x / size.width.toFloat()).coerceIn(0f, 1f)
                             value = (1f - (pos.y / size.height.toFloat())).coerceIn(0f, 1f)
-                            emit()
+                            emit(commit = true)
                         }
                     }
-                    .pointerInput(Unit) {
-                        detectDragGestures { change, _ ->
+                    .pointerInput(showGammaSlider) {
+                        detectDragGestures(
+                            onDragEnd = { emit(commit = true) },
+                            onDragCancel = { emit(commit = true) }
+                        ) { change, _ ->
                             change.consume()
                             sat = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
                             value = (1f - (change.position.y / size.height.toFloat())).coerceIn(0f, 1f)
-                            emit()
+                            emit(commit = false)
                         }
                     }
             ) {
@@ -240,10 +277,9 @@ fun VisualColorPicker(
                 val cx = sat * size.width
                 val cy = (1f - value) * size.height
                 drawCircle(Color.White, radius = 7.dp.toPx(), center = Offset(cx, cy), style = Stroke(width = 2.dp.toPx()))
-                drawCircle(Color.Black, radius = 8.dp.toPx(), center = Offset(cx, cy), style = Stroke(width = 1.dp.toPx()))
+                drawCircle(Color.Black, radius = 8.dp.toPx(), center = Offset(cx, cy), style = Stroke(width = 0.8.dp.toPx()))
             }
 
-            // Rainbow Hue bar
             val rainbow = remember {
                 listOf(Color.Red, Color.Yellow, Color.Green, Color.Cyan, Color.Blue, Color.Magenta, Color.Red)
             }
@@ -253,17 +289,20 @@ fun VisualColorPicker(
                     .height(18.dp)
                     .clip(RoundedCornerShape(3.dp))
                     .border(0.75.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(3.dp))
-                    .pointerInput(Unit) {
+                    .pointerInput(showGammaSlider) {
                         detectTapGestures { pos ->
                             hue = ((pos.x / size.width.toFloat()) * 360f).coerceIn(0f, 359.9f)
-                            emit()
+                            emit(commit = true)
                         }
                     }
-                    .pointerInput(Unit) {
-                        detectDragGestures { change, _ ->
+                    .pointerInput(showGammaSlider) {
+                        detectDragGestures(
+                            onDragEnd = { emit(commit = true) },
+                            onDragCancel = { emit(commit = true) }
+                        ) { change, _ ->
                             change.consume()
                             hue = ((change.position.x / size.width.toFloat()) * 360f).coerceIn(0f, 359.9f)
-                            emit()
+                            emit(commit = false)
                         }
                     }
             ) {
@@ -273,38 +312,37 @@ fun VisualColorPicker(
                 drawLine(Color.Black, Offset(hx, 0f), Offset(hx, size.height), strokeWidth = 0.8.dp.toPx())
             }
 
-            // Manual Saturation slider
-            ColorSliderRow("Saturation", "${(sat * 100).roundToInt()}%", sat, 0f..1f) { sat = it; emit() }
-
-            // Manual Brightness slider
-            ColorSliderRow("Brightness", "${(value * 100).roundToInt()}%", value, 0f..1f) { value = it; emit() }
-
-            // Manual Gamma curve slider
+            ColorSliderRow("Saturation", "${(sat * 100).roundToInt()}%", sat, 0f..1f, onFinish = { emit(true) }) {
+                sat = it; emit(false)
+            }
+            ColorSliderRow("Brightness", "${(value * 100).roundToInt()}%", value, 0f..1f, onFinish = { emit(true) }) {
+                value = it; emit(false)
+            }
             if (showGammaSlider) {
-                ColorSliderRow("Gamma", String.format("%.1f", gamma), gamma, 0.4f..2.4f) { gamma = it; emit() }
+                ColorSliderRow("Gamma", String.format("%.1f", gamma), gamma, 0.4f..2.4f, onFinish = { emit(true) }) {
+                    gamma = it; emit(false)
+                }
             }
         } else {
-            // Manual RGB sliders (0..255, zero hex)
-            ColorSliderRow("Red", "${(previewColor.red * 255).roundToInt()}", previewColor.red, 0f..1f) {
+            ColorSliderRow("Red", "${(previewColor.red * 255).roundToInt()}", previewColor.red, 0f..1f, onFinish = { emit(true) }) {
                 setFromRgb(it, previewColor.green, previewColor.blue)
             }
-            ColorSliderRow("Green", "${(previewColor.green * 255).roundToInt()}", previewColor.green, 0f..1f) {
+            ColorSliderRow("Green", "${(previewColor.green * 255).roundToInt()}", previewColor.green, 0f..1f, onFinish = { emit(true) }) {
                 setFromRgb(previewColor.red, it, previewColor.blue)
             }
-            ColorSliderRow("Blue", "${(previewColor.blue * 255).roundToInt()}", previewColor.blue, 0f..1f) {
+            ColorSliderRow("Blue", "${(previewColor.blue * 255).roundToInt()}", previewColor.blue, 0f..1f, onFinish = { emit(true) }) {
                 setFromRgb(previewColor.red, previewColor.green, it)
             }
             if (showGammaSlider) {
-                ColorSliderRow("Gamma", String.format("%.1f", gamma), gamma, 0.4f..2.4f) { gamma = it; emit() }
+                ColorSliderRow("Gamma", String.format("%.1f", gamma), gamma, 0.4f..2.4f, onFinish = { emit(true) }) {
+                    gamma = it; emit(false)
+                }
             }
         }
 
-        // Neon palette row
-        PaletteRow("NEON", ColorPalettePresets.NEON, ::pickColor)
-        // Pastel palette row
-        PaletteRow("PASTEL", ColorPalettePresets.PASTEL, ::pickColor)
-        // Classic palette row
         PaletteRow("CLASSIC", ColorPalettePresets.CLASSIC, ::pickColor)
+        PaletteRow("PASTEL", ColorPalettePresets.PASTEL, ::pickColor)
+        PaletteRow("NEON", ColorPalettePresets.NEON, ::pickColor)
     }
 }
 
@@ -314,17 +352,24 @@ private fun ColorSliderRow(
     valueLabel: String,
     value: Float,
     range: ClosedFloatingPointRange<Float>,
+    onFinish: () -> Unit,
     onChange: (Float) -> Unit
 ) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(label, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(56.dp))
         Slider(
-            value = value,
+            value = value.coerceIn(range.start, range.endInclusive),
             onValueChange = onChange,
+            onValueChangeFinished = onFinish,
             valueRange = range,
             modifier = Modifier.weight(1f).height(20.dp)
         )
-        Text(valueLabel, fontSize = 10.sp, modifier = Modifier.width(34.dp))
+        Text(
+            valueLabel,
+            style = TextStyle(fontSize = 10.sp, fontFeatureSettings = "tnum"),
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.width(34.dp)
+        )
     }
 }
 
@@ -334,7 +379,7 @@ private fun PaletteRow(
     colors: List<Color>,
     onPick: (Color) -> Unit
 ) {
-    Text(label, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(label, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Row(
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(6.dp)

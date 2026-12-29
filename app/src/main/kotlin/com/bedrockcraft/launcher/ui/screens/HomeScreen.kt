@@ -119,11 +119,13 @@ fun HomeScreen(
     val unreadCount by vm.unreadNotifications.collectAsStateWithLifecycle()
     val notifications by vm.notifications.collectAsStateWithLifecycle()
     val installedPlugins by vm.installedPlugins.collectAsStateWithLifecycle()
+    val pluginSafeMode by vm.pluginSafeMode.collectAsStateWithLifecycle()
 
-    val pluginBanners = remember(installedPlugins) {
-        installedPlugins
+    val pluginBanners = remember(installedPlugins, pluginSafeMode) {
+        if (pluginSafeMode) emptyList()
+        else installedPlugins
             .filter {
-                it.enabled && it.isCompatible &&
+                it.enabled && !it.safeModeDisabled && it.isCompatible &&
                     it.grantedPermissions.contains(PluginPermission.HOME_WIDGET) &&
                     !it.manifest.homeBannerText.isNullOrBlank()
             }
