@@ -1,0 +1,44 @@
+{
+  "id": "corn.preset.pvp_compact",
+  "name": "Corn PvP Quick Bar",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "author": "SeamedCorn17140",
+  "description": "Эталонный плагин .cornplug для PvP: быстрые действия (Сброс CPS, Таймер, Микрофон), карточка статуса и строгая тёмная тема.",
+  "type": "MENU",
+  "permissions": [
+    "HOME_WIDGET",
+    "QUICK_MENU",
+    "HUD_PRESET"
+  ],
+  "iconHex": "#D4A03E",
+  "minLauncherVersion": "3.5.0",
+  "hudPresetName": "PvP",
+  "homeBannerText": "PvP Quick Bar активен • Сброс CPS и таймер доступны в меню",
+  "extraWidgets": [
+    {
+      "id": "w_pvp_perf",
+      "title": "PvP Профиль",
+      "body": "Открыть производительность и настройки графики перед боем.",
+      "accentHex": "#D4A03E",
+      "targetRoute": "performance"
+    }
+  ],
+  "quickMenuActions": [
+    {
+      "id": "qa_pvp_cps",
+      "label": "Reset CPS",
+      "action": "reset_cps"
+    },
+    {
+      "id": "qa_pvp_timer",
+      "label": "Timer Toggle",
+      "action": "toggle_timer"
+    },
+    {
+      "id": "qa_pvp_mute",
+      "label": "Mute Mic",
+      "action": "toggle_mute"
+    }
+  ]
+}
