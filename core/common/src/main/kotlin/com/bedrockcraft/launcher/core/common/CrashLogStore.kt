@@ -196,11 +196,13 @@ object CrashLogStore {
             ?: return@runCatching null
         val lines = raw.lines()
 
-        // 1. Identify the LATEST :minecraft PID from recent crash/fatal output
-        val pidRegex = Regex(":minecraft\\(\\s*(\\d+)\\)")
-        val latestPid = lines.asReversed().firstNotNullOfOrNull { line ->
-            pidRegex.find(line)?.groupValues?.getOrNull(1)
+        // 1. Identify the LATEST :minecraft PID from crash/tombstone lines or log tags
+        val pidFromCrashLine = Regex("pid\\s+(\\d+)\\s*\\([^)]*:minecraft").findAll(raw).lastOrNull()?.groupValues?.getOrNull(1)
+            ?: Regex("pid:\\s*(\\d+),.*>>>\\s*[^\\s]+:minecraft").findAll(raw).lastOrNull()?.groupValues?.getOrNull(1)
+        val pidFromTag = lines.asReversed().firstNotNullOfOrNull { line ->
+            Regex(":minecraft\\(\\s*(\\d+)\\)").find(line)?.groupValues?.getOrNull(1)
         }
+        val latestPid = pidFromCrashLine ?: pidFromTag
         val pidLines = if (latestPid != null) {
             val tag = Regex("\\(\\s*$latestPid\\):")
             lines.filter { tag.containsMatchIn(it) }
@@ -209,75 +211,64 @@ object CrashLogStore {
         }
 
         val sections = mutableListOf<String>()
-        if (latestPid != null) {
-            sections.add("Latest :minecraft PID: $latestPid (${pidLines.size} log lines)")
+        val emitted = HashSet<String>()
+        fun addUnique(header: String, candidates: List<String>) {
+            val fresh = candidates.filter { it.isNotBlank() && emitted.add(it) }
+            if (fresh.isNotEmpty()) {
+                sections.add(header)
+                sections.addAll(fresh)
+            }
         }
 
-        // 2. Targeted extraction of exact JNI / abort / CheckJNI / linker / exception messages across latest PID
+        if (latestPid != null) {
+            sections.add("Latest crashing :minecraft PID: $latestPid (${pidLines.size} log lines)")
+        }
+
+        // 2. Last 60 normal :minecraft log lines BEFORE the fatal signal (exact runtime context!)
+        val contextCandidates = pidLines.filter { line ->
+            !line.contains("F/DEBUG") &&
+                !line.contains("runtime.cc:769") &&
+                !line.startsWith("--------- beginning")
+        }
+        if (contextCandidates.isNotEmpty()) {
+            addUnique("--- [LAST :MINECRAFT LOGS BEFORE CRASH] ---", contextCandidates.takeLast(60))
+        }
+
+        // 3. Targeted abort / signal / DEBUG reason (deduplicated across whole UID)
         val exactReasonRegex = Regex(
             "JNI DETECTED ERROR|check_jni\\.cc|java_vm_ext\\.cc|Abort message|Check failed|" +
                 "Pending exception|FORTIFY:|Fatal signal|NoSuchMethodError|NoSuchFieldError|" +
                 "ClassNotFoundException|UnsatisfiedLinkError|FATAL EXCEPTION",
             RegexOption.IGNORE_CASE
         )
-
-        // 2a. Also capture ANY recent fatal/signal/DEBUG lines across the entire own UID
-        // (crucial when :minecraft crashes with SIGTRAP/SIGSEGV and immediately restarts into a new PID).
         val globalFatalRegex = Regex(
             "Fatal signal|F/DEBUG|F/libc|SIGTRAP|SIGSEGV|SIGABRT|SIGBUS|SIGILL|Breakpad|" +
                 "JNI DETECTED ERROR|FATAL EXCEPTION|java_vm_ext\\.cc|crashpad",
             RegexOption.IGNORE_CASE
         )
-        val globalFatalLines = lines.filter { globalFatalRegex.containsMatchIn(it) && !it.contains("runtime.cc:769") }
-        if (globalFatalLines.isNotEmpty()) {
-            sections.add("--- [PREVIOUS/LATEST FATAL SIGNALS (OWN UID)] ---")
-            sections.addAll(globalFatalLines.takeLast(35))
-        }
+        val fatalLines = lines.filter { globalFatalRegex.containsMatchIn(it) && !it.contains("runtime.cc:769") }
+        addUnique("--- [FATAL SIGNALS & TOMBSTONE (DEDUPED)] ---", fatalLines.takeLast(45))
 
-        val exactLines = mutableListOf<String>()
-        val exactSeen = HashSet<Int>()
+        // 4. First exact JNI/abort lines from crashing PID
+        val exactPidLines = mutableListOf<String>()
         for (i in pidLines.indices) {
             if (exactReasonRegex.containsMatchIn(pidLines[i])) {
-                val end = minOf(pidLines.size, i + 9)
-                for (j in i until end) {
-                    if (exactSeen.add(j)) {
-                        exactLines.add(pidLines[j])
-                    }
-                }
-                if (exactLines.size >= 80) break
+                val end = minOf(pidLines.size, i + 6)
+                for (j in i until end) exactPidLines.add(pidLines[j])
+                if (exactPidLines.size >= 40) break
             }
         }
-        if (exactLines.isNotEmpty()) {
-            sections.add("--- [EXACT ABORT / JNI REASON] ---")
-            sections.addAll(exactLines)
-        }
+        addUnique("--- [EXACT ABORT / JNI REASON] ---", exactPidLines)
 
-        // 3. Grab the FIRST fatal/abort lines emitted by this EXACT PID (where ART prints JNI/abort reason)
-        val firstRuntimeIdx = pidLines.indexOfFirst { line ->
-            exactReasonRegex.containsMatchIn(line) ||
-                line.contains("runtime.cc:", ignoreCase = true) ||
-                line.contains(" F/")
-        }
-        if (firstRuntimeIdx >= 0) {
-            val start = maxOf(0, firstRuntimeIdx - 3)
-            val slice = pidLines.subList(start, minOf(pidLines.size, start + 60))
-            sections.add("--- [FIRST ABORT LINES] ---")
-            sections.addAll(slice)
-        }
-
-        // 4. Also grab the LAST specific JNI/exception/Bedrock/error lines from this PID (excluding runtime.cc:769 thread dump)
+        // 5. Recent E/ & W/Bedrock lines from crashing PID
         val specificErrors = pidLines.filter { line ->
-            (line.contains(" E/") || line.contains(" W/Bedrock") || line.contains(" F/libc") ||
-                line.contains(" F/DEBUG") || line.contains("Breakpad", ignoreCase = true) ||
-                exactReasonRegex.containsMatchIn(line)) &&
+            (line.contains(" E/") || line.contains(" W/Bedrock") || line.contains(" W/Minecraft") ||
+                line.contains(" E/Minecraft") || line.contains("Breakpad", ignoreCase = true)) &&
                 !line.contains("runtime.cc:769")
         }
-        if (specificErrors.isNotEmpty()) {
-            sections.add("--- [PID ERRORS & WARNINGS] ---")
-            sections.addAll(specificErrors.takeLast(40))
-        }
+        addUnique("--- [PID ERRORS & WARNINGS] ---", specificErrors.takeLast(40))
 
-        sections.joinToString("\n").take(15000).ifBlank { null }
+        sections.joinToString("\n").take(20000).ifBlank { null }
     }.getOrNull()
 
     /**

@@ -8,6 +8,7 @@
 #include <sys/stat.h>
 #include <ucontext.h>
 #include <unistd.h>
+#include <unwind.h>
 
 #include <mutex>
 #include <string>
@@ -86,7 +87,96 @@ void writeDec(int fd, long val) {
     writeStr(fd, buf);
 }
 
+uintptr_t stripPac(uintptr_t addr) {
+#if defined(__aarch64__)
+    return addr & 0x0000ffffffffffffULL;
+#else
+    return addr;
+#endif
+}
+
+void writeFrame(int fd, int idx, uintptr_t rawAddr) {
+    uintptr_t addr = stripPac(rawAddr);
+    if (addr == 0) return;
+    writeStr(fd, "  #");
+    if (idx < 10) writeStr(fd, "0");
+    writeDec(fd, idx);
+    writeStr(fd, " pc ");
+    writeHex(fd, addr);
+    Dl_info dli{};
+    if (dladdr(reinterpret_cast<void*>(addr), &dli) != 0) {
+        writeStr(fd, "  ");
+        writeStr(fd, dli.dli_fname ? dli.dli_fname : "(unknown)");
+        if (dli.dli_fbase) {
+            writeStr(fd, " + ");
+            writeHex(fd, addr - reinterpret_cast<uintptr_t>(dli.dli_fbase));
+        }
+        if (dli.dli_sname) {
+            writeStr(fd, " (");
+            writeStr(fd, dli.dli_sname);
+            writeStr(fd, ")");
+        }
+    }
+    writeStr(fd, "\n");
+}
+
+struct UnwindState {
+    uintptr_t frames[24];
+    int count;
+};
+
+_Unwind_Reason_Code unwindCallback(struct _Unwind_Context* context, void* arg) {
+    auto* state = reinterpret_cast<UnwindState*>(arg);
+    if (state->count >= 24) return _URC_END_OF_STACK;
+    uintptr_t pc = _Unwind_GetIP(context);
+    if (pc != 0) {
+        state->frames[state->count++] = pc;
+    }
+    return _URC_NO_REASON;
+}
+
+void writeBacktrace(int fd, int sig, uintptr_t fp, uintptr_t sp) {
+    writeStr(fd, "Native backtrace:\n");
+    UnwindState uw{};
+    // Avoid DWARF unwind inside stack-overflow SIGSEGV/SIGBUS where stack may be corrupt
+    if (sig == SIGABRT || sig == SIGTRAP || sig == SIGILL || sig == SIGFPE) {
+        _Unwind_Backtrace(unwindCallback, &uw);
+    }
+    if (uw.count > 0) {
+        for (int i = 0; i < uw.count; ++i) {
+            writeFrame(fd, i, uw.frames[i]);
+        }
+    }
+#if defined(__aarch64__)
+    // Fallback / supplemental ARM64 frame-pointer walk (captures callers across stripped libc++_shared)
+    if (uw.count <= 3 && fp != 0 && sp != 0 && fp >= sp && (fp - sp) < 0x200000 && (fp & 7) == 0) {
+        writeStr(fd, "ARM64 FP chain:\n");
+        uintptr_t curFp = fp;
+        for (int i = 0; i < 20; ++i) {
+            auto* pair = reinterpret_cast<const uintptr_t*>(curFp);
+            uintptr_t nextFp = pair[0];
+            uintptr_t savedLr = stripPac(pair[1]);
+            if (savedLr == 0) break;
+            writeFrame(fd, i, savedLr);
+            if (nextFp <= curFp || (nextFp - curFp) > 0x100000 || (nextFp & 7) != 0) break;
+            curFp = nextFp;
+        }
+    }
+#else
+    (void)fp;
+    (void)sp;
+#endif
+}
+
 void crashSignalHandler(int sig, siginfo_t* info, void* ctxVoid) {
+    int prevIdx = -1;
+    for (int i = 0; i < 6; ++i) {
+        if (kCaughtSignals[i] == sig) {
+            prevIdx = i;
+            break;
+        }
+    }
+
     if (g_crash_path[0] != '\0') {
         int fd = ::open(g_crash_path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
         if (fd >= 0) {
@@ -105,21 +195,26 @@ void crashSignalHandler(int sig, siginfo_t* info, void* ctxVoid) {
             writeStr(fd, g_stage);
             writeStr(fd, "\n");
 
+            uintptr_t fp = 0;
+            uintptr_t sp = 0;
 #if defined(__aarch64__)
             if (ctxVoid) {
                 auto* uc = reinterpret_cast<ucontext_t*>(ctxVoid);
                 uintptr_t pc = static_cast<uintptr_t>(uc->uc_mcontext.pc);
                 uintptr_t lr = static_cast<uintptr_t>(uc->uc_mcontext.regs[30]);
-                uintptr_t sp = static_cast<uintptr_t>(uc->uc_mcontext.sp);
+                fp = static_cast<uintptr_t>(uc->uc_mcontext.regs[29]);
+                sp = static_cast<uintptr_t>(uc->uc_mcontext.sp);
                 writeStr(fd, "ARM64 pc=");
                 writeHex(fd, pc);
                 writeStr(fd, " lr=");
                 writeHex(fd, lr);
+                writeStr(fd, " fp=");
+                writeHex(fd, fp);
                 writeStr(fd, " sp=");
                 writeHex(fd, sp);
                 writeStr(fd, "\n");
 
-                Dl_info dli;
+                Dl_info dli{};
                 if (pc != 0 && dladdr(reinterpret_cast<void*>(pc), &dli) != 0) {
                     writeStr(fd, "PC module: ");
                     writeStr(fd, dli.dli_fname ? dli.dli_fname : "(unknown)");
@@ -135,7 +230,7 @@ void crashSignalHandler(int sig, siginfo_t* info, void* ctxVoid) {
                     writeStr(fd, "\n");
                 }
                 if (lr != 0) {
-                    uintptr_t strippedLr = lr & 0x0000ffffffffffffULL;
+                    uintptr_t strippedLr = stripPac(lr);
                     if (dladdr(reinterpret_cast<void*>(strippedLr), &dli) != 0) {
                         writeStr(fd, "LR module: ");
                         writeStr(fd, dli.dli_fname ? dli.dli_fname : "(unknown)");
@@ -153,16 +248,24 @@ void crashSignalHandler(int sig, siginfo_t* info, void* ctxVoid) {
                 }
             }
 #endif
+            writeBacktrace(fd, sig, fp, sp);
             (void)::fsync(fd);
             (void)::close(fd);
         }
     }
 
-    // Restore and re-raise or chain to previous handler
-    for (int i = 0; i < 6; ++i) {
-        if (kCaughtSignals[i] == sig) {
-            sigaction(sig, &g_prev_actions[i], nullptr);
-            break;
+    // Restore previous handler first so any re-raise or chain cannot recurse
+    if (prevIdx >= 0) {
+        const struct sigaction prev = g_prev_actions[prevIdx];
+        sigaction(sig, &prev, nullptr);
+        if ((prev.sa_flags & SA_SIGINFO) && prev.sa_sigaction != nullptr &&
+            prev.sa_sigaction != crashSignalHandler) {
+            prev.sa_sigaction(sig, info, ctxVoid);
+            return;
+        }
+        if (prev.sa_handler != SIG_DFL && prev.sa_handler != SIG_IGN && prev.sa_handler != nullptr) {
+            prev.sa_handler(sig);
+            return;
         }
     }
     raise(sig);
@@ -199,12 +302,12 @@ Java_com_bedrockcraft_launcher_feature_versions_NativeLoaderBridge_nativeInstall
     alt.ss_flags = 0;
     sigaltstack(&alt, nullptr);
 
-    struct sigaction sa{};
-    sa.sa_sigaction = crashSignalHandler;
-    sa.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_NODEFER;
-    sigemptyset(&sa.sa_mask);
-
     for (int i = 0; i < 6; ++i) {
+        struct sigaction sa{};
+        sa.sa_sigaction = crashSignalHandler;
+        // Do NOT put SIGABRT on altstack so Android 17 debuggerd preserves full native unwind chain
+        sa.sa_flags = SA_SIGINFO | SA_NODEFER | (kCaughtSignals[i] == SIGABRT ? 0 : SA_ONSTACK);
+        sigemptyset(&sa.sa_mask);
         sigaction(kCaughtSignals[i], &sa, &g_prev_actions[i]);
     }
     g_handler_installed = true;
