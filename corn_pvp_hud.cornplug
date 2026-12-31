@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "apiVersion": 1,
   "author": "SeamedCorn17140",
-  "description": "Эталонный плагин .cornplug для PvP: быстрые действия (Сброс CPS, Таймер, Микрофон), карточка статуса и строгая тёмная тема.",
+  "description": "Эталонный плагин .cornplug для PvP: быстрые действия (Сброс CPS, Таймер, Скрыть/показать HUD), виджет производительности и строгая тёмная тема.",
   "type": "MENU",
   "permissions": [
     "HOME_WIDGET",
@@ -14,7 +14,7 @@
   "iconHex": "#D4A03E",
   "minLauncherVersion": "3.5.0",
   "hudPresetName": "PvP",
-  "homeBannerText": "PvP Quick Bar активен • Сброс CPS и таймер доступны в меню",
+  "homeBannerText": "PvP Quick Bar активен • Сброс CPS, таймер и HUD доступны в меню",
   "extraWidgets": [
     {
       "id": "w_pvp_perf",
@@ -36,9 +36,9 @@
       "action": "toggle_timer"
     },
     {
-      "id": "qa_pvp_mute",
-      "label": "Mute Mic",
-      "action": "toggle_mute"
+      "id": "qa_pvp_hud",
+      "label": "Toggle HUD",
+      "action": "toggle_hud"
     }
   ]
 }
