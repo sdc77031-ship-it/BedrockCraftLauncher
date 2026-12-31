@@ -12,11 +12,11 @@ android {
         applicationId = "com.bedrockcraft.launcher"
         minSdk = 26
         targetSdk = 35
-        versionCode = 29
-        versionName = "3.7.0"
+        versionCode = 30
+        versionName = "3.8.0"
 
         ndk {
-            abiFilters += listOf("arm64-v8a")
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
         }
 
         resourceConfigurations += listOf("en", "ru")
@@ -86,7 +86,6 @@ dependencies {
     implementation(project(":feature:launcher"))
     implementation(project(":feature:servers"))
     implementation(project(":feature:addons"))
-    implementation(project(":feature:voice"))
     implementation(project(":feature:social"))
     implementation(project(":feature:settings"))
 

@@ -157,17 +157,6 @@ object AppearanceStore {
                 heightDp = 28,
                 borderColorHex = "#4FB5A8",
                 cornerRadiusDp = 6
-            ),
-            HudWidgetConfig(
-                id = "surv_voice",
-                type = HudWidgetType.VOICE_INDICATOR,
-                label = "Voice",
-                xFraction = 0.84f,
-                yFraction = 0.84f,
-                widthDp = 86,
-                heightDp = 28,
-                borderColorHex = "#2EC46A",
-                cornerRadiusDp = 6
             )
         )
     )

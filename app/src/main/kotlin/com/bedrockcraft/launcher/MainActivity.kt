@@ -48,7 +48,6 @@ import androidx.compose.material.icons.rounded.DashboardCustomize
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Memory
-import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Wallpaper
@@ -112,7 +111,6 @@ import com.bedrockcraft.launcher.ui.screens.ServersScreen
 import com.bedrockcraft.launcher.ui.screens.SettingsScreen
 import com.bedrockcraft.launcher.ui.screens.VersionsScreen
 import com.bedrockcraft.launcher.ui.screens.VirtualKeysScreen
-import com.bedrockcraft.launcher.ui.screens.VoiceAndSocialScreen
 import com.bedrockcraft.launcher.ui.screens.WorldsManagerScreen
 import com.bedrockcraft.launcher.ui.screens.XboxAccountsScreen
 import com.bedrockcraft.launcher.ui.theme.BedrockColors
@@ -125,7 +123,6 @@ sealed class NavTab(val route: String, val labelRes: Int, val icon: ImageVector,
     data object Forge : NavTab("forge", R.string.nav_forge, Icons.Rounded.AutoAwesome, ScreenBackgroundTarget.FORGE)
     data object Addons : NavTab("addons", R.string.nav_addons, Icons.Rounded.Extension, ScreenBackgroundTarget.ADDONS)
     data object Plugins : NavTab("plugins", R.string.nav_plugins, Icons.Rounded.Widgets, ScreenBackgroundTarget.PLUGINS)
-    data object Voice : NavTab("voice", R.string.nav_voice_short, Icons.Rounded.Mic, ScreenBackgroundTarget.VOICE)
     data object Settings : NavTab("settings", R.string.nav_settings_short, Icons.Rounded.Settings, ScreenBackgroundTarget.SETTINGS)
 }
 
@@ -187,7 +184,6 @@ class MainActivity : AppCompatActivity() {
                     NavTab.Forge,
                     NavTab.Addons,
                     NavTab.Plugins,
-                    NavTab.Voice,
                     NavTab.Settings
                 )
             }
@@ -483,7 +479,7 @@ class MainActivity : AppCompatActivity() {
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Text(
-                                                    profile.displayName.take(1).uppercase(),
+                                                    profile.displayName.take(1).replaceFirstChar { it.titlecase() },
                                                     fontSize = 9.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     color = Color.White
@@ -514,7 +510,6 @@ class MainActivity : AppCompatActivity() {
                                                 vm = viewModel,
                                                 onNavigateVersions = { navigateToTab(NavTab.Versions) },
                                                 onNavigateServers = { overlayRoute = "servers" },
-                                                onNavigateVoice = { navigateToTab(NavTab.Voice) },
                                                 onNavigateSettings = { navigateToTab(NavTab.Settings) },
                                                 onNavigatePerformance = { overlayRoute = "performance" },
                                                 onNavigateWorlds = { overlayRoute = "worlds" },
@@ -545,7 +540,6 @@ class MainActivity : AppCompatActivity() {
                                                 vm = viewModel,
                                                 onOpenInGameControls = { overlayRoute = "hud_editor" }
                                             )
-                                            NavTab.Voice -> VoiceAndSocialScreen(vm = viewModel)
                                             NavTab.Settings -> SettingsScreen(
                                                 vm = viewModel,
                                                 onNavigatePerformance = { overlayRoute = "performance" },
@@ -696,7 +690,7 @@ private fun SidebarToolButton(
     selected: Boolean,
     onClick: () -> Unit
 ) {
-    val bg = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Color.Transparent
+    val bg = if (selected) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent
     val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
     Row(
         modifier = Modifier

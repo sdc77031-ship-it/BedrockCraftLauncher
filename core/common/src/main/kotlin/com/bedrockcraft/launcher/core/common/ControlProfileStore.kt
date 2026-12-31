@@ -35,28 +35,6 @@ object ControlProfileStore {
                     heightDp = 42,
                     opacity = 0.90f,
                     colorHex = "#319795"
-                ),
-                CustomButtonConfig(
-                    id = "btn_ptt",
-                    label = "PTT",
-                    action = CustomButtonAction.PTT_HOLD,
-                    xFraction = 0.86f,
-                    yFraction = 0.56f,
-                    widthDp = 66,
-                    heightDp = 50,
-                    opacity = 0.85f,
-                    colorHex = "#22A959"
-                ),
-                CustomButtonConfig(
-                    id = "btn_mute",
-                    label = "MIC",
-                    action = CustomButtonAction.MUTE_VOICE,
-                    xFraction = 0.86f,
-                    yFraction = 0.72f,
-                    widthDp = 58,
-                    heightDp = 42,
-                    opacity = 0.80f,
-                    colorHex = "#20242A"
                 )
             ),
             hudElements = listOf(
@@ -109,16 +87,6 @@ object ControlProfileStore {
                     scale = 0.95f,
                     opacity = 0.85f,
                     enabled = false
-                ),
-                HudElementConfig(
-                    id = "hud_voice",
-                    type = HudElementType.VOICE,
-                    label = "VOICE",
-                    xFraction = 0.03f,
-                    yFraction = 0.51f,
-                    scale = 0.95f,
-                    opacity = 0.88f,
-                    enabled = true
                 )
             ),
             isActive = true

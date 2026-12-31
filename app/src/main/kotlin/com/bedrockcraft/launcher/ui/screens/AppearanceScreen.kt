@@ -79,7 +79,14 @@ import com.bedrockcraft.launcher.ui.components.ClientButtonStyle
 import com.bedrockcraft.launcher.ui.components.ClientIconButton
 import com.bedrockcraft.launcher.ui.components.ClientTabItem
 import com.bedrockcraft.launcher.ui.components.CustomBackgroundLayer
+import com.bedrockcraft.launcher.core.model.CustomThemeTokens
+import com.bedrockcraft.launcher.core.model.LauncherPluginType
+import com.bedrockcraft.launcher.core.model.PluginManifest
+import com.bedrockcraft.launcher.core.model.PluginPermission
 import com.bedrockcraft.launcher.ui.theme.BedrockColors
+import com.bedrockcraft.launcher.ui.theme.CornRadii
+import com.bedrockcraft.launcher.ui.theme.CornSpacing
+import com.bedrockcraft.launcher.ui.theme.CornTokens
 import kotlin.math.roundToInt
 
 /**
@@ -148,6 +155,31 @@ fun AppearanceScreen(
     val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) vm.exportAppearanceProfile(activeProfile, uri)
     }
+    val activeThemeId by vm.activeThemeId.collectAsStateWithLifecycle()
+    val customThemes by vm.customThemes.collectAsStateWithLifecycle()
+    val currentTheme = remember(activeThemeId, customThemes) {
+        customThemes.firstOrNull { it.id == activeThemeId }
+    }
+    var pendingThemeExport by remember { mutableStateOf<CustomThemeTokens?>(null) }
+    val exportThemePluginPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        val th = pendingThemeExport
+        pendingThemeExport = null
+        if (uri != null && th != null) {
+            val manifest = PluginManifest(
+                id = "user.theme.${th.id.lowercase().replace(Regex("[^a-z0-9._-]"), "_")}",
+                name = th.name,
+                version = "1.0.0",
+                apiVersion = 1,
+                author = "User",
+                description = "Пользовательская тема, экспортированная из Appearance",
+                type = LauncherPluginType.THEME,
+                permissions = listOf(PluginPermission.THEME_OVERRIDE),
+                iconHex = th.primaryHex,
+                themeTokens = th
+            )
+            vm.exportCornPluginToUri(manifest, uri)
+        }
+    }
     val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.importAppearanceProfile(uri)
     }
@@ -155,7 +187,7 @@ fun AppearanceScreen(
     val previewCanvas: @Composable (Modifier) -> Unit = { mod ->
         Box(
             modifier = mod
-                .background(Color(0xFF0A0C0F))
+                .background(CornTokens.NeutralDarkBg)
                 .pointerInput(target, currentBg.type, currentBg.localPath) {
                     if (currentBg.type != BackgroundMediaType.NONE) {
                         detectDragGestures { change, dragAmount ->
@@ -205,7 +237,7 @@ fun AppearanceScreen(
                     ClientIconButton(
                         icon = Icons.Rounded.Close,
                         contentDescription = "Clear",
-                        tint = BedrockColors.Danger,
+                        tint = CornTokens.StatusError,
                         onClick = { clearTargetOverride() },
                         sizeDp = 22
                     )
@@ -219,7 +251,7 @@ fun AppearanceScreen(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(6.dp)
-                        .background(Color(0xAA0B0D10), RoundedCornerShape(3.dp))
+                        .background(Color(0xAA0B0D10), RoundedCornerShape(CornRadii.badge))
                         .padding(horizontal = 5.dp, vertical = 2.dp)
                 )
             }
@@ -229,15 +261,14 @@ fun AppearanceScreen(
     val targetsPane: @Composable () -> Unit = {
         Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             Text(
-                "SCREENS",
-                fontSize = 9.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.6.sp,
+                "Экраны",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
             )
             HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
-            ScreenBackgroundTarget.entries.forEach { t ->
+            ScreenBackgroundTarget.entries.filter { it != ScreenBackgroundTarget.VOICE }.forEach { t ->
                 val selected = target == t
                 val overridden = t != ScreenBackgroundTarget.GLOBAL &&
                     activeProfile.screenBackgrounds[t.key]?.type.let { it != null && it != BackgroundMediaType.NONE }
@@ -276,7 +307,7 @@ fun AppearanceScreen(
 
     val mediaControlsPane: @Composable () -> Unit = {
         Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("SOURCE · ${target.label.uppercase()}", fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Источник · ${target.label}", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 ClientButton("Photo", { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, icon = Icons.Rounded.Image, style = ClientButtonStyle.PRIMARY, modifier = Modifier.weight(1f), heightDp = 30)
                 ClientButton("Video", { videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) }, icon = Icons.Rounded.VideoLibrary, style = ClientButtonStyle.SECONDARY, modifier = Modifier.weight(1f), heightDp = 30)
@@ -331,64 +362,106 @@ fun AppearanceScreen(
         }
     }
 
-    var accentHex by remember { mutableStateOf("#D49B35") }
-    var secondHex by remember { mutableStateOf("#2D8482") }
-    var bgHex by remember { mutableStateOf("#0F1013") }
-    var surfaceHex by remember { mutableStateOf("#15171C") }
+    var accentHex by remember(currentTheme?.id) { mutableStateOf(currentTheme?.primaryHex ?: "#C9943A") }
+    var secondHex by remember(currentTheme?.id) { mutableStateOf(currentTheme?.secondaryHex ?: "#949AA6") }
+    var bgHex by remember(currentTheme?.id) { mutableStateOf(currentTheme?.bgHex ?: "#0E0F11") }
+    var surfaceHex by remember(currentTheme?.id) { mutableStateOf(currentTheme?.surfaceHex ?: "#16181B") }
+    var cornerRadiusDp by remember(currentTheme?.id) { mutableIntStateOf((currentTheme?.cornerRadiusDp ?: 8).coerceIn(4, 10)) }
+    var isDarkTheme by remember(currentTheme?.id) { mutableStateOf(currentTheme?.isDark ?: true) }
     var colorSlot by remember { mutableIntStateOf(0) }
 
+    val buildCustomTokens: () -> CustomThemeTokens = {
+        CustomThemeTokens(
+            id = "appearance_custom",
+            name = "Custom Theme",
+            primaryHex = accentHex,
+            secondaryHex = secondHex,
+            bgHex = bgHex,
+            surfaceHex = surfaceHex,
+            surfaceHighHex = if (isDarkTheme) "#1F2227" else "#E6E9EE",
+            textHex = if (isDarkTheme) "#E6E8EC" else "#16181B",
+            mutedTextHex = if (isDarkTheme) "#949AA6" else "#5A606B",
+            outlineHex = if (isDarkTheme) "#2C3037" else "#CDD2DA",
+            cornerRadiusDp = cornerRadiusDp.coerceIn(4, 10),
+            isDark = isDarkTheme
+        )
+    }
+
     val themeColorsPane: @Composable () -> Unit = {
-        Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("THEME COLORS (NO # CODES)", fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("Accent" to accentHex, "Neon / 2nd" to secondHex, "Background" to bgHex, "Surface" to surfaceHex).forEachIndexed { idx, (lbl, hex) ->
+        Column(modifier = Modifier.fillMaxWidth().padding(CornSpacing.md), verticalArrangement = Arrangement.spacedBy(CornSpacing.sm)) {
+            Text("Пресеты оформления", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(CornSpacing.xs)) {
+                val presets = listOf(
+                    Triple("Corn Amber", "#C9943A", "#0E0F11" to "#16181B"),
+                    Triple("Obsidian", "#D0D4DC", "#0A0B0D" to "#121417"),
+                    Triple("Slate", "#7A8CA5", "#0D0E11" to "#14161A"),
+                    Triple("Moss", "#4E9A68", "#0E100F" to "#151816"),
+                    Triple("Light", "#A67628", "#F4F5F7" to "#FFFFFF")
+                )
+                presets.forEach { (label, primary, pair) ->
+                    val dark = label != "Light"
+                    ClientButton(
+                        text = label,
+                        style = if (accentHex.equals(primary, ignoreCase = true) && isDarkTheme == dark) ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY,
+                        onClick = {
+                            accentHex = primary
+                            secondHex = if (dark) "#949AA6" else "#5A606B"
+                            bgHex = pair.first
+                            surfaceHex = pair.second
+                            isDarkTheme = dark
+                            cornerRadiusDp = if (label == "Obsidian") 6 else 8
+                        },
+                        heightDp = 30
+                    )
+                }
+            }
+            HorizontalDivider(thickness = CornTokens.BorderWidth, color = MaterialTheme.colorScheme.outlineVariant)
+            Text("Цвета интерфейса (без # кодов)", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(CornSpacing.xs)) {
+                listOf("Акцент" to accentHex, "Вторичный" to secondHex, "Фон" to bgHex, "Панели" to surfaceHex).forEachIndexed { idx, (lbl, hex) ->
                     val sel = colorSlot == idx
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(if (sel) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant)
-                            .border(0.75.dp, if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, RoundedCornerShape(4.dp))
+                            .clip(RoundedCornerShape(CornRadii.badge))
+                            .background(if (sel) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface)
+                            .border(CornTokens.BorderWidth, if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, RoundedCornerShape(CornRadii.badge))
                             .clickable { colorSlot = idx }
-                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                            .padding(horizontal = CornSpacing.sm, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Box(modifier = Modifier.size(12.dp).clip(RoundedCornerShape(2.dp)).background(com.bedrockcraft.launcher.ui.components.hexToColorSafe(hex)))
-                        Text(lbl, fontSize = 10.5.sp, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal)
+                        Text(lbl, fontSize = 12.sp, fontWeight = if (sel) FontWeight.Medium else FontWeight.Normal, color = MaterialTheme.colorScheme.onSurface)
                     }
                 }
             }
             when (colorSlot) {
-                0 -> com.bedrockcraft.launcher.ui.components.VisualColorPicker("Primary Accent", accentHex, { accentHex = it })
-                1 -> com.bedrockcraft.launcher.ui.components.VisualColorPicker("Secondary / Neon", secondHex, { secondHex = it })
-                2 -> com.bedrockcraft.launcher.ui.components.VisualColorPicker("Background", bgHex, { bgHex = it })
-                else -> com.bedrockcraft.launcher.ui.components.VisualColorPicker("Surface / Panels", surfaceHex, { surfaceHex = it })
+                0 -> com.bedrockcraft.launcher.ui.components.VisualColorPicker("Акцент", accentHex, { accentHex = it })
+                1 -> com.bedrockcraft.launcher.ui.components.VisualColorPicker("Вторичный цвет", secondHex, { secondHex = it })
+                2 -> com.bedrockcraft.launcher.ui.components.VisualColorPicker("Фон", bgHex, { bgHex = it })
+                else -> com.bedrockcraft.launcher.ui.components.VisualColorPicker("Панели", surfaceHex, { surfaceHex = it })
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                ClientButton("Reset Default", { vm.applyTheme(null) }, style = ClientButtonStyle.SECONDARY, modifier = Modifier.weight(1f), heightDp = 30)
+            LabeledSlider("Скругление углов", "${cornerRadiusDp}dp", cornerRadiusDp.toFloat(), 4f..10f) { cornerRadiusDp = it.roundToInt().coerceIn(4, 10) }
+            SwitchRow("Тёмная база темы", isDarkTheme) { isDarkTheme = it }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CornSpacing.xs)) {
+                ClientButton("Сбросить", { vm.applyTheme(null) }, style = ClientButtonStyle.SECONDARY, modifier = Modifier.weight(0.9f), heightDp = 34)
                 ClientButton(
-                    "Apply Theme",
+                    ".cornplug",
                     {
-                        vm.saveCustomTheme(
-                            com.bedrockcraft.launcher.core.model.CustomThemeTokens(
-                                id = "appearance_custom",
-                                name = "Custom Colors",
-                                primaryHex = accentHex,
-                                secondaryHex = secondHex,
-                                bgHex = bgHex,
-                                surfaceHex = surfaceHex,
-                                surfaceHighHex = surfaceHex,
-                                textHex = "#F1F3F5",
-                                mutedTextHex = "#949CA8",
-                                outlineHex = "#2C323B",
-                                cornerRadiusDp = 6,
-                                isDark = true
-                            )
-                        )
+                        val tokens = buildCustomTokens()
+                        pendingThemeExport = tokens
+                        exportThemePluginPicker.launch("custom_theme.cornplug")
                     },
+                    style = ClientButtonStyle.SECONDARY,
+                    modifier = Modifier.weight(1f),
+                    heightDp = 34
+                )
+                ClientButton(
+                    "Применить",
+                    { vm.saveCustomTheme(buildCustomTokens()) },
                     style = ClientButtonStyle.PRIMARY,
                     modifier = Modifier.weight(1.2f),
-                    heightDp = 30
+                    heightDp = 34
                 )
             }
         }
@@ -416,6 +489,16 @@ fun AppearanceScreen(
             }
             ClientIconButton(Icons.Rounded.Add, "New", { showNewDialog = true }, sizeDp = 26)
             ClientIconButton(Icons.Rounded.Edit, "Rename", { showRenameDialog = true }, sizeDp = 26)
+            ClientIconButton(Icons.Rounded.DashboardCustomize, "Duplicate", {
+                vm.saveAppearanceProfile(
+                    activeProfile.copy(
+                        id = "prof_${java.util.UUID.randomUUID().toString().take(8)}",
+                        name = "${activeProfile.name} Copy",
+                        isActive = true
+                    )
+                )
+                vm.emitMessage("Профиль продублирован")
+            }, sizeDp = 26)
             if (profiles.size > 1) {
                 ClientIconButton(Icons.Rounded.Delete, "Delete", { vm.deleteAppearanceProfile(activeProfile.id) }, tint = BedrockColors.Danger, sizeDp = 26)
             }

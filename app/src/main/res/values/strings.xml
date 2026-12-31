@@ -21,7 +21,7 @@
     <string name="empty_instances_desc">Tap Import APK (any Minecraft .apk, .apks, .xapk, .apkm, or .zip — any version, Beta, Preview, Trial, Edu, or renamed clone) or Import Installed.</string>
     <string name="delete_instance_title">Delete Instance</string>
     <string name="compat_matrix_title">All-Version Compatibility Matrix</string>
-    <string name="compat_matrix_body">• Import: Accepts any Minecraft Bedrock APK/bundle (0.x, 1.x, 1.21.x, 26.x+, Beta, Preview, Trial, Edu, renamed clones, any filename/extension).\n• &lt; 1.21.0: Imported &amp; launchable experimentally (older JNI/Activity layouts may vary).\n• 1.21.80–1.21.129: Standard ARM64 layout.\n• 1.21.130+: Also uses libHttpClient.Android.so.\n• 1.26.70+: May require closed libgxcore / libMallocRedirect hooks.\n• ARM32-only APKs are imported for storage/backups, but cannot execute in a 64-bit arm64-v8a process.</string>
+    <string name="compat_matrix_body">• Import: Accepts any Minecraft Bedrock APK/bundle (0.x, 1.x, 1.21.x, 26.x+, Beta, Preview, Trial, Edu, renamed clones, any filename/extension).\n• &lt; 1.21.0: Imported &amp; launchable experimentally (older JNI/Activity layouts may vary).\n• 1.21.80–1.21.129: Standard layout.\n• 1.21.130+: Also uses libHttpClient.Android.so.\n• 1.26.70+: May require closed libgxcore / libMallocRedirect hooks.\n• Architectures: Built for arm64-v8a, armeabi-v7a, x86_64, and x86; launchable ABI matches your device\'s OS process mode.</string>
 
     <!-- Home -->
     <string name="play_minecraft">PLAY MINECRAFT</string>
@@ -173,13 +173,21 @@
     <!-- Renderer & Native Library Selection -->
     <string name="section_renderer">Renderer / Graphics API</string>
     <string name="renderer_auto">Auto</string>
-    <string name="renderer_opengl">OpenGL ES</string>
+    <string name="renderer_opengl_potato">GLES Lite (Low-End)</string>
+    <string name="renderer_opengl_simple">GLES Simple</string>
+    <string name="renderer_opengl">GLES Fancy</string>
+    <string name="renderer_vulkan_simple">Vulkan Simple</string>
     <string name="renderer_vulkan">Vulkan</string>
     <string name="renderer_vibrant">Vibrant Visuals</string>
+    <string name="renderer_ray_traced">Ray Traced</string>
     <string name="renderer_desc_auto">Leaves options.txt graphics_api unchanged so Minecraft picks its default backend.</string>
+    <string name="renderer_desc_opengl_potato">Weak devices preset: graphics_api:0, graphics_mode:0 (Simple), clouds/skies/bubbles/AA off, upscaling on, async texture queue capped to 4.</string>
+    <string name="renderer_desc_opengl_simple">Writes graphics_api:0, graphics_mode:0 (Simple), disables fancy graphics, smooth lighting, skies, clouds, and MSAA.</string>
     <string name="renderer_desc_opengl">Writes graphics_api:0 and graphics_mode:1 (Fancy) for OpenGL ES 3.0 compatibility.</string>
-    <string name="renderer_desc_vulkan">Writes graphics_api:1 (experimental). Takes effect only if your device and MC build include Vulkan.</string>
+    <string name="renderer_desc_vulkan_simple">Writes graphics_api:1 and graphics_mode:0 (Simple) with MSAA/clouds/skies off. Effective only if your device and build support Vulkan.</string>
+    <string name="renderer_desc_vulkan">Writes graphics_api:1 and graphics_mode:1 (experimental). Takes effect only if your device and MC build include Vulkan.</string>
     <string name="renderer_desc_vibrant">Writes graphics_mode:2 (Deferred / Vibrant Visuals) and graphics_mode_switch:1.</string>
+    <string name="renderer_desc_ray_traced">Writes graphics_mode:3 and gfx_raytracing:1 (experimental, NOT for weak devices; ignored on unsupported Android GPUs).</string>
     <string name="vulkan_device_ok">Device Vulkan: supported</string>
     <string name="vulkan_device_no">Device Vulkan: not supported</string>
     <string name="section_loader">Native Library Loader</string>
@@ -197,6 +205,7 @@
     <string name="loader_desc_legacy">Uses sequential System.load (libc++_shared.so → libfmod.so → … → libminecraftpe.so) for older APKs.</string>
     <string name="section_abi">Target ABI</string>
     <string name="abi_auto">Auto</string>
+    <string name="abi_runtime_note">Launcher includes native loader for arm64-v8a, armeabi-v7a, x86_64, and x86. Android runs one process ABI matching your device (64-bit phones run arm64-v8a APKs; 32-bit phones run armeabi-v7a APKs).</string>
     <string name="section_native_libs">Native Libraries (.so)</string>
     <string name="native_libs_core">CORE (required)</string>
     <string name="native_libs_needed">DT_NEEDED</string>

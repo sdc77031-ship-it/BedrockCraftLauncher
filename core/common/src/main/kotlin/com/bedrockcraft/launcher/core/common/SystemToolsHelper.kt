@@ -53,15 +53,25 @@ object SystemToolsHelper {
     ): List<DiagnosticCheckItem> = withContext(Dispatchers.IO) {
         val results = mutableListOf<DiagnosticCheckItem>()
 
-        // 1. CPU & 64-bit runtime
+        // 1. CPU & active ABI runtime
         val abis = Build.SUPPORTED_ABIS.joinToString(", ")
         val is64 = Process.is64Bit()
+        val primaryAbi = if (is64) {
+            Build.SUPPORTED_64_BIT_ABIS.firstOrNull() ?: "unknown-64"
+        } else {
+            Build.SUPPORTED_32_BIT_ABIS.firstOrNull() ?: "unknown-32"
+        }
+        val supported = primaryAbi in setOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
         results += DiagnosticCheckItem(
             id = "abi",
             category = "Runtime",
-            title = "64-bit ARM64 Process",
-            detail = "is64Bit=$is64 • ABIs: $abis • API ${Build.VERSION.SDK_INT}",
-            status = if (is64 && Build.SUPPORTED_ABIS.contains("arm64-v8a")) DiagnosticStatus.OK else DiagnosticStatus.ERROR
+            title = if (is64) "64-bit Process ($primaryAbi)" else "32-bit Process ($primaryAbi)",
+            detail = "active=$primaryAbi • is64Bit=$is64 • Device ABIs: $abis • API ${Build.VERSION.SDK_INT}",
+            status = when {
+                !supported -> DiagnosticStatus.ERROR
+                !is64 -> DiagnosticStatus.WARN
+                else -> DiagnosticStatus.OK
+            }
         )
 
         // 2. RAM headroom
@@ -109,13 +119,6 @@ object SystemToolsHelper {
             title = "Notifications",
             detail = if (perm.notificationsGranted) "Granted (Foreground Service ready)" else "Missing (game background guard may be hidden)",
             status = if (perm.notificationsGranted) DiagnosticStatus.OK else DiagnosticStatus.WARN
-        )
-        results += DiagnosticCheckItem(
-            id = "perm_mic",
-            category = "Permissions",
-            title = "Microphone",
-            detail = if (perm.recordAudioGranted) "Granted (Voice Chat ready)" else "Not granted (required only for Voice Chat)",
-            status = if (perm.recordAudioGranted) DiagnosticStatus.OK else DiagnosticStatus.WARN
         )
 
         // 5. Instances & Xbox multi-account

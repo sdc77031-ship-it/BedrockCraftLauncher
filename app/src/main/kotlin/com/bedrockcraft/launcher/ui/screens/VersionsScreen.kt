@@ -4,8 +4,8 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,10 +47,7 @@ import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -96,6 +93,8 @@ import com.bedrockcraft.launcher.core.model.WorldEntry
 import com.bedrockcraft.launcher.ui.components.ClientButton
 import com.bedrockcraft.launcher.ui.components.ClientButtonStyle
 import com.bedrockcraft.launcher.ui.theme.BedrockColors
+import com.bedrockcraft.launcher.ui.theme.CornRadii
+import com.bedrockcraft.launcher.ui.theme.CornTokens
 import java.io.File
 
 @Composable
@@ -208,8 +207,8 @@ fun VersionsScreen(
                 .padding(horizontal = 12.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("INSTANCE", fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = androidx.compose.ui.unit.TextUnit(0.6f, androidx.compose.ui.unit.TextUnitType.Sp), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-            Text("ACTIONS", fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = androidx.compose.ui.unit.TextUnit(0.6f, androidx.compose.ui.unit.TextUnitType.Sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Instance", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+            Text("Actions", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         HorizontalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outline)
 
@@ -373,7 +372,7 @@ fun VersionsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(4.dp))
-                                .background(if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent)
+                                .background(if (active) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
                                 .clickable { targetId = inst.id }
                                 .padding(horizontal = 8.dp, vertical = 5.dp),
                             horizontalArrangement = Arrangement.SpaceBetween
@@ -423,7 +422,7 @@ private fun InstanceRow(
         modifier = Modifier
             .fillMaxWidth()
             .background(
-                if (instance.isPrimary) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f)
+                if (instance.isPrimary) MaterialTheme.colorScheme.surfaceVariant
                 else Color.Transparent
             )
             .clickable { menuOpen = true }
@@ -554,41 +553,55 @@ private fun WorldBackupsDialog(
                     item { Text("No worlds saved in this instance yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
                 items(worlds, key = { it.folderPath }) { w ->
-                    Card {
-                        Row(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(w.worldName, fontWeight = FontWeight.Bold)
-                                Text(FormatUtils.formatBytes(w.sizeBytes), style = MaterialTheme.typography.labelSmall)
-                            }
-                            TextButton(onClick = {
-                                vm.backupWorld(instance.id, w) { reloadTick++ }
-                            }) { Text(stringResource(R.string.backup_action)) }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(CornRadii.control))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .border(CornTokens.BorderWidth, MaterialTheme.colorScheme.outline, RoundedCornerShape(CornRadii.control))
+                            .padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(w.worldName, fontWeight = FontWeight.SemiBold)
+                            Text(FormatUtils.formatBytes(w.sizeBytes), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
+                        TextButton(onClick = {
+                            vm.backupWorld(instance.id, w) { reloadTick++ }
+                        }) { Text(stringResource(R.string.backup_action)) }
                     }
                 }
                 item {
                     Spacer(Modifier.height(8.dp))
-                    Text("Backups (${backups.size})", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                    Text("Backups (${backups.size})", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
                 }
                 items(backups, key = { it.filePath }) { b ->
-                    Card {
-                        Row(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(b.worldName, fontWeight = FontWeight.Bold)
-                                Text("${FormatUtils.formatBytes(b.sizeBytes)} • ${FormatUtils.formatDateTime(b.createdAt)}", style = MaterialTheme.typography.labelSmall)
-                            }
-                            IconButton(onClick = {
-                                pendingExport = b
-                                exportLauncher.launch(b.fileName)
-                            }) {
-                                Icon(Icons.Rounded.FileDownload, contentDescription = stringResource(R.string.export_action))
-                            }
-                            IconButton(onClick = { vm.restoreWorldBackup(instance.id, b) { reloadTick++ } }) {
-                                Icon(Icons.Rounded.Restore, contentDescription = stringResource(R.string.restore_action))
-                            }
-                            IconButton(onClick = { vm.deleteWorldBackup(b) { reloadTick++ } }) {
-                                Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.delete), tint = BedrockColors.Danger)
-                            }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(CornRadii.control))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .border(CornTokens.BorderWidth, MaterialTheme.colorScheme.outline, RoundedCornerShape(CornRadii.control))
+                            .padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(b.worldName, fontWeight = FontWeight.SemiBold)
+                            Text("${FormatUtils.formatBytes(b.sizeBytes)} • ${FormatUtils.formatDateTime(b.createdAt)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        IconButton(onClick = {
+                            pendingExport = b
+                            exportLauncher.launch(b.fileName)
+                        }) {
+                            Icon(Icons.Rounded.FileDownload, contentDescription = stringResource(R.string.export_action))
+                        }
+                        IconButton(onClick = { vm.restoreWorldBackup(instance.id, b) { reloadTick++ } }) {
+                            Icon(Icons.Rounded.Restore, contentDescription = stringResource(R.string.restore_action))
+                        }
+                        IconButton(onClick = { vm.deleteWorldBackup(b) { reloadTick++ } }) {
+                            Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.delete), tint = CornTokens.StatusError)
                         }
                     }
                 }
@@ -621,17 +634,25 @@ private fun loaderModeDesc(mode: LibraryLoaderMode): String = when (mode) {
 @Composable
 private fun rendererModeLabel(mode: RendererMode): String = when (mode) {
     RendererMode.AUTO -> stringResource(R.string.renderer_auto)
+    RendererMode.OPENGL_ES_POTATO -> stringResource(R.string.renderer_opengl_potato)
+    RendererMode.OPENGL_ES_SIMPLE -> stringResource(R.string.renderer_opengl_simple)
     RendererMode.OPENGL_ES -> stringResource(R.string.renderer_opengl)
+    RendererMode.VULKAN_SIMPLE -> stringResource(R.string.renderer_vulkan_simple)
     RendererMode.VULKAN -> stringResource(R.string.renderer_vulkan)
     RendererMode.VIBRANT_VISUALS -> stringResource(R.string.renderer_vibrant)
+    RendererMode.RAY_TRACED -> stringResource(R.string.renderer_ray_traced)
 }
 
 @Composable
 private fun rendererModeDesc(mode: RendererMode): String = when (mode) {
     RendererMode.AUTO -> stringResource(R.string.renderer_desc_auto)
+    RendererMode.OPENGL_ES_POTATO -> stringResource(R.string.renderer_desc_opengl_potato)
+    RendererMode.OPENGL_ES_SIMPLE -> stringResource(R.string.renderer_desc_opengl_simple)
     RendererMode.OPENGL_ES -> stringResource(R.string.renderer_desc_opengl)
+    RendererMode.VULKAN_SIMPLE -> stringResource(R.string.renderer_desc_vulkan_simple)
     RendererMode.VULKAN -> stringResource(R.string.renderer_desc_vulkan)
     RendererMode.VIBRANT_VISUALS -> stringResource(R.string.renderer_desc_vibrant)
+    RendererMode.RAY_TRACED -> stringResource(R.string.renderer_desc_ray_traced)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -644,7 +665,6 @@ private fun InstanceSettingsDialog(
     var displayName by remember { mutableStateOf(instance.displayName) }
     var profileName by remember { mutableStateOf(instance.profileName) }
     var vertical by remember { mutableStateOf(instance.launchVertically) }
-    var voiceOverlay by remember { mutableStateOf(instance.enableVoiceOverlay) }
     var loaderMode by remember { mutableStateOf(instance.effectiveLoaderMode) }
     var rendererMode by remember { mutableStateOf(instance.effectiveRendererMode) }
     var preferredAbi by remember { mutableStateOf(instance.preferredAbi ?: "auto") }
@@ -689,10 +709,11 @@ private fun InstanceSettingsDialog(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         RendererMode.entries.forEach { mode ->
-                            FilterChip(
-                                selected = rendererMode == mode,
+                            ClientButton(
+                                text = rendererModeLabel(mode),
+                                style = if (rendererMode == mode) ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY,
                                 onClick = { rendererMode = mode },
-                                label = { Text(rendererModeLabel(mode), style = MaterialTheme.typography.labelSmall) }
+                                heightDp = 28
                             )
                         }
                     }
@@ -718,10 +739,11 @@ private fun InstanceSettingsDialog(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         LibraryLoaderMode.entries.forEach { mode ->
-                            FilterChip(
-                                selected = loaderMode == mode,
+                            ClientButton(
+                                text = loaderModeLabel(mode),
+                                style = if (loaderMode == mode) ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY,
                                 onClick = { loaderMode = mode },
-                                label = { Text(loaderModeLabel(mode), style = MaterialTheme.typography.labelSmall) }
+                                heightDp = 28
                             )
                         }
                     }
@@ -731,18 +753,18 @@ private fun InstanceSettingsDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     if (instance.compatibility.requiresGxCoreClosedRuntime) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = BedrockColors.Warning.copy(alpha = 0.14f),
-                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
-                        ) {
-                            Text(
-                                stringResource(R.string.malloc_warn_12670),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = BedrockColors.Warning,
-                                modifier = Modifier.padding(8.dp)
-                            )
-                        }
+                        Text(
+                            stringResource(R.string.malloc_warn_12670),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = CornTokens.StatusWarning,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp)
+                                .clip(RoundedCornerShape(CornRadii.control))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .border(CornTokens.BorderWidth, CornTokens.StatusWarning, RoundedCornerShape(CornRadii.control))
+                                .padding(8.dp)
+                        )
                     }
                 }
 
@@ -761,18 +783,19 @@ private fun InstanceSettingsDialog(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         abiChoices.forEach { abi ->
-                            FilterChip(
-                                selected = preferredAbi == abi,
+                            ClientButton(
+                                text = if (abi == "auto") stringResource(R.string.abi_auto) else abi,
+                                style = if (preferredAbi == abi) ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY,
                                 onClick = { preferredAbi = abi },
-                                label = {
-                                    Text(
-                                        if (abi == "auto") stringResource(R.string.abi_auto) else abi,
-                                        style = MaterialTheme.typography.labelSmall
-                                    )
-                                }
+                                heightDp = 28
                             )
                         }
                     }
+                    Text(
+                        stringResource(R.string.abi_runtime_note),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
 
                 // Individual .so library checklist
@@ -839,10 +862,6 @@ private fun InstanceSettingsDialog(
                         Text("Portrait Launch", style = MaterialTheme.typography.bodySmall)
                         Switch(checked = vertical, onCheckedChange = { vertical = it })
                     }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Voice Overlay during play", style = MaterialTheme.typography.bodySmall)
-                        Switch(checked = voiceOverlay, onCheckedChange = { voiceOverlay = it })
-                    }
                 }
                 item {
                     Text("Isolated options.txt", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary)
@@ -897,6 +916,51 @@ private fun InstanceSettingsDialog(
                         Switch(checked = options.multithreadedRendering, onCheckedChange = { options = options.copy(multithreadedRendering = it) })
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Clouds (gfx_toggleclouds)", style = MaterialTheme.typography.bodySmall)
+                        Switch(checked = options.renderClouds, onCheckedChange = { options = options.copy(renderClouds = it) })
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Fancy Skies (gfx_fancyskies)", style = MaterialTheme.typography.bodySmall)
+                        Switch(checked = options.fancySkies, onCheckedChange = { options = options.copy(fancySkies = it) })
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Bubble Particles", style = MaterialTheme.typography.bodySmall)
+                        Switch(checked = options.bubbleParticles, onCheckedChange = { options = options.copy(bubbleParticles = it) })
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Texel Anti-Aliasing", style = MaterialTheme.typography.bodySmall)
+                        Switch(checked = options.texelAa, onCheckedChange = { options = options.copy(texelAa = it) })
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Upscaling (gfx_upscaling)", style = MaterialTheme.typography.bodySmall)
+                        Switch(checked = options.upscaling, onCheckedChange = { options = options.copy(upscaling = it) })
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Async Texture Loads", style = MaterialTheme.typography.bodySmall)
+                        Switch(checked = options.asyncTextureLoads, onCheckedChange = { options = options.copy(asyncTextureLoads = it) })
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Screen Animations", style = MaterialTheme.typography.bodySmall)
+                        Switch(checked = options.screenAnimations, onCheckedChange = { options = options.copy(screenAnimations = it) })
+                    }
+                    Text("MSAA: ${if (options.msaaSamples <= 1) "Off (1x)" else "${options.msaaSamples}x"}", style = MaterialTheme.typography.labelSmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(1, 2, 4).forEach { s ->
+                            ClientButton(
+                                text = if (s == 1) "Off" else "${s}x",
+                                style = if (options.msaaSamples == s) ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY,
+                                onClick = { options = options.copy(msaaSamples = s) },
+                                heightDp = 28
+                            )
+                        }
+                    }
+                    Text("Textures Dequeued/Frame: ${options.maxDequeuedTexturesPerFrame}", style = MaterialTheme.typography.labelSmall)
+                    Slider(
+                        value = options.maxDequeuedTexturesPerFrame.toFloat().coerceIn(2f, 32f),
+                        onValueChange = { options = options.copy(maxDequeuedTexturesPerFrame = it.toInt().coerceIn(2, 32)) },
+                        valueRange = 2f..32f
+                    )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("Show Coordinates", style = MaterialTheme.typography.bodySmall)
                         Switch(checked = options.showCoordinates, onCheckedChange = { options = options.copy(showCoordinates = it) })
                     }
@@ -918,7 +982,7 @@ private fun InstanceSettingsDialog(
                         displayName = displayName.trim().ifBlank { instance.displayName },
                         profileName = profileName.trim().ifBlank { instance.profileName },
                         launchVertically = vertical,
-                        enableVoiceOverlay = voiceOverlay,
+                        enableVoiceOverlay = instance.enableVoiceOverlay,
                         libraryLoaderMode = loaderMode,
                         rendererMode = rendererMode,
                         preferredAbi = preferredAbi.takeIf { it != "auto" },

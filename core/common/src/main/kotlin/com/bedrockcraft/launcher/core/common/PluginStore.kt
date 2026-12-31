@@ -43,8 +43,15 @@ object PluginStore {
     private val lock = Any()
     private val ID_REGEX = Regex("^[a-zA-Z0-9._-]{2,64}$")
     private val HEX_REGEX = Regex("^#[0-9A-Fa-f]{6}$")
-    private val ALLOWED_ROUTES = setOf("versions", "forge", "addons", "plugins", "voice", "settings", "performance")
-    private val ALLOWED_ACTIONS = setOf("open_forge", "open_voice", "toggle_mute", "reset_cps", "toggle_timer", "open_settings")
+    private val ALLOWED_ROUTES = setOf(
+        "versions", "forge", "addons", "plugins", "settings", "performance",
+        "appearance", "hud_editor", "virtual_keys", "diagnostics",
+        "worlds", "servers", "quick_launch", "xbox_accounts"
+    )
+    private val ALLOWED_ACTIONS = setOf(
+        "open_forge", "open_settings", "open_performance", "open_appearance",
+        "open_hud_editor", "open_virtual_keys", "reset_cps", "toggle_timer", "toggle_hud"
+    )
     private val gson: Gson = GsonBuilder().setPrettyPrinting().create()
 
     fun builtinCatalog(): List<PluginCatalogItem> = listOf(
@@ -52,36 +59,34 @@ object PluginStore {
             manifest = PluginManifest(
                 id = "corn.sample.welcome",
                 name = "Corn Gold Sample",
-                version = "1.0.0",
+                version = "1.1.0",
                 apiVersion = 1,
                 author = "SeamedCorn17140",
-                description = "Эталонный плагин .cornplug: сдержанная тема Corn Gold, баннер, виджеты и быстрые действия.",
+                description = "Эталонный плагин .cornplug: тема Corn Gold, баннер, виджет и быстрые действия в игре.",
                 type = LauncherPluginType.WIDGET,
                 permissions = listOf(PluginPermission.HOME_WIDGET, PluginPermission.QUICK_MENU, PluginPermission.THEME_OVERRIDE),
-                iconHex = "#D4A03E",
+                iconHex = "#C9943A",
                 homeBannerText = "Кукурузный Лаунчер • Corn Gold активен",
                 themeTokens = CustomThemeTokens(
                     id = "corn_gold_dark",
                     name = "Corn Gold Dark",
-                    primaryHex = "#D4A03E",
-                    secondaryHex = "#8C93A0",
-                    bgHex = "#0E0F12",
-                    surfaceHex = "#15171B",
-                    surfaceHighHex = "#1C1F25",
-                    textHex = "#E8EAEE",
-                    mutedTextHex = "#969CA8",
-                    outlineHex = "#262A32",
-                    cornerRadiusDp = 6,
+                    primaryHex = "#C9943A",
+                    secondaryHex = "#949AA6",
+                    bgHex = "#0E0F11",
+                    surfaceHex = "#16181B",
+                    surfaceHighHex = "#1F2227",
+                    textHex = "#E6E8EC",
+                    mutedTextHex = "#949AA6",
+                    outlineHex = "#2C3037",
+                    cornerRadiusDp = 8,
                     isDark = true
                 ),
                 extraWidgets = listOf(
-                    PluginWidgetSpec("w_corn_forge", "Forge & Аддоны", "Каталог дополнений и ресурс-паков.", "#D4A03E", "forge"),
-                    PluginWidgetSpec("w_corn_voice", "Voice Chat", "Голосовые комнаты и микрофон.", "#8C93A0", "voice")
+                    PluginWidgetSpec("w_corn_forge", "Forge & Аддоны", "Каталог дополнений и ресурс-паков.", "#C9943A", "forge")
                 ),
                 quickMenuActions = listOf(
                     PluginMenuActionSpec("qa_corn_cps", "Reset CPS", "reset_cps"),
-                    PluginMenuActionSpec("qa_corn_timer", "Start/Pause Timer", "toggle_timer"),
-                    PluginMenuActionSpec("qa_corn_mute", "Toggle Mic", "toggle_mute")
+                    PluginMenuActionSpec("qa_corn_timer", "Timer Toggle", "toggle_timer")
                 )
             ),
             sizeLabel = "2 KB"
@@ -90,22 +95,54 @@ object PluginStore {
             manifest = PluginManifest(
                 id = "corn.preset.pvp_compact",
                 name = "Corn PvP Quick Bar",
-                version = "1.0.0",
+                version = "1.1.0",
                 apiVersion = 1,
                 author = "SeamedCorn17140",
-                description = "Быстрые действия для PvP (сброс CPS, таймер, микрофон) и переход к производительности.",
+                description = "Быстрые действия для PvP (сброс CPS, таймер, HUD) и переход к производительности.",
                 type = LauncherPluginType.MENU,
                 permissions = listOf(PluginPermission.HOME_WIDGET, PluginPermission.QUICK_MENU, PluginPermission.HUD_PRESET),
-                iconHex = "#D4A03E",
+                iconHex = "#C9943A",
                 hudPresetName = "PvP",
                 homeBannerText = "PvP Quick Bar активен",
                 extraWidgets = listOf(
-                    PluginWidgetSpec("w_pvp_perf", "PvP Профиль", "Производительность и настройки графики.", "#D4A03E", "performance")
+                    PluginWidgetSpec("w_pvp_perf", "PvP Профиль", "Производительность и пресеты options.txt.", "#C9943A", "performance"),
+                    PluginWidgetSpec("w_pvp_keys", "Виртуальные клавиши", "Раскладка кнопок для PvP.", "#949AA6", "virtual_keys")
                 ),
                 quickMenuActions = listOf(
                     PluginMenuActionSpec("qa_pvp_cps", "Reset CPS", "reset_cps"),
                     PluginMenuActionSpec("qa_pvp_timer", "Timer Toggle", "toggle_timer"),
-                    PluginMenuActionSpec("qa_pvp_mute", "Mute Mic", "toggle_mute")
+                    PluginMenuActionSpec("qa_pvp_hud", "Toggle HUD", "toggle_hud")
+                )
+            ),
+            sizeLabel = "2 KB"
+        ),
+        PluginCatalogItem(
+            manifest = PluginManifest(
+                id = "corn.theme.obsidian_mono",
+                name = "Obsidian Mono Theme",
+                version = "1.0.0",
+                apiVersion = 1,
+                author = "Corn Launcher",
+                description = "Максимально сдержанная монохромная тёмная тема с малыми скруглениями 6dp.",
+                type = LauncherPluginType.THEME,
+                permissions = listOf(PluginPermission.THEME_OVERRIDE, PluginPermission.HOME_WIDGET),
+                iconHex = "#949AA6",
+                themeTokens = CustomThemeTokens(
+                    id = "obsidian_mono",
+                    name = "Obsidian Mono",
+                    primaryHex = "#D0D4DC",
+                    secondaryHex = "#7E8594",
+                    bgHex = "#0A0B0D",
+                    surfaceHex = "#121417",
+                    surfaceHighHex = "#1A1D22",
+                    textHex = "#E6E8EC",
+                    mutedTextHex = "#8B919E",
+                    outlineHex = "#262A32",
+                    cornerRadiusDp = 6,
+                    isDark = true
+                ),
+                extraWidgets = listOf(
+                    PluginWidgetSpec("w_obs_appearance", "Оформление", "Настройка фонов, цветов и скруглений.", "#949AA6", "appearance")
                 )
             ),
             sizeLabel = "2 KB"
@@ -145,12 +182,12 @@ object PluginStore {
                 version = "1.0.0",
                 apiVersion = 1,
                 author = "Corn Launcher",
-                description = "Карточка быстрого перехода к мониторингу RAM, CPU и температуры.",
+                description = "Быстрый переход к мониторингу RAM, CPU и профилям options.txt для слабых устройств.",
                 type = LauncherPluginType.UTILITY,
                 permissions = listOf(PluginPermission.HOME_WIDGET, PluginPermission.READ_SYSTEM_METRICS),
-                iconHex = "#C78D2E",
+                iconHex = "#C48F3B",
                 extraWidgets = listOf(
-                    PluginWidgetSpec("w_perf_diag", "Диагностика", "Реальные показатели RAM, heap и options.txt.", "#C78D2E", "performance")
+                    PluginWidgetSpec("w_perf_diag", "Диагностика", "Реальные показатели RAM, heap и options.txt.", "#C48F3B", "performance")
                 )
             ),
             sizeLabel = "2 KB"
@@ -405,15 +442,16 @@ object PluginStore {
         }
     }
 
-    fun importFromUri(context: Context, uri: Uri): Result<InstalledPlugin> = runCatching {
+    fun importFromJsonString(
+        context: Context,
+        rawJson: String,
+        source: String = "json_paste"
+    ): Result<InstalledPlugin> = runCatching {
         val appCtx = context.applicationContext
-        val raw = appCtx.contentResolver.openInputStream(uri)?.use { ins ->
-            val bytes = ins.readBytes()
-            require(bytes.isNotEmpty()) { "Выбран пустой файл" }
-            require(bytes.size <= MAX_MANIFEST_BYTES) { "Манифест плагина превышает лимит 256 KB" }
-            String(bytes, StandardCharsets.UTF_8)
-        } ?: throw IllegalStateException("Не удалось прочитать выбранный файл")
-        val trimmed = raw.trimStart('\uFEFF').trim()
+        val bytes = rawJson.toByteArray(StandardCharsets.UTF_8)
+        require(bytes.isNotEmpty()) { "Пустой JSON-манифест" }
+        require(bytes.size <= MAX_MANIFEST_BYTES) { "Манифест плагина превышает лимит 256 KB" }
+        val trimmed = rawJson.trimStart('\uFEFF').trim()
         require(trimmed.startsWith("{")) {
             "Поддерживаются только декларативные JSON-плагины ($PLUGIN_EXTENSION / .bclplugin.json / .json)"
         }
@@ -423,14 +461,13 @@ object PluginStore {
 
         synchronized(lock) {
             val existing = loadInstalled(appCtx).toMutableList()
-            // Atomic dependency notice check (soft check: do not crash, record error clearly if missing)
             val installedIds = existing.map { it.manifest.id }.toSet()
             val missingDeps = valid.dependencies.filter { it !in installedIds }
             val installed = InstalledPlugin(
                 manifest = valid,
                 enabled = false, // Disabled until user reviews & grants permissions
                 grantedPermissions = emptySet(),
-                source = "local_import",
+                source = source,
                 installedAt = System.currentTimeMillis(),
                 lastError = if (missingDeps.isNotEmpty()) "Не установлены зависимости: ${missingDeps.joinToString()}" else null
             )
@@ -439,6 +476,68 @@ object PluginStore {
             saveInstalled(appCtx, existing)
             installed
         }
+    }.onFailure { err ->
+        appendErrorLog(context.applicationContext, "import", source, err.message ?: "Import failed", err)
+    }
+
+    fun importFromUrl(context: Context, rawUrl: String): Result<InstalledPlugin> = runCatching {
+        val cleanUrl = rawUrl.trim()
+        require(cleanUrl.startsWith("https://")) { "URL плагина обязан начинаться с https://" }
+        val conn = (java.net.URL(cleanUrl).openConnection() as java.net.HttpURLConnection).apply {
+            connectTimeout = 10_000
+            readTimeout = 10_000
+            instanceFollowRedirects = false
+            setRequestProperty("Accept", "application/json, text/plain, */*")
+            setRequestProperty("User-Agent", "CornLauncher-PluginManager/1.0")
+        }
+        try {
+            val code = conn.responseCode
+            val targetConn = if (code in 301..308) {
+                val loc = conn.getHeaderField("Location").orEmpty()
+                require(loc.startsWith("https://")) { "Редирект на небезопасный URL отклонён" }
+                conn.disconnect()
+                (java.net.URL(loc).openConnection() as java.net.HttpURLConnection).apply {
+                    connectTimeout = 10_000
+                    readTimeout = 10_000
+                    instanceFollowRedirects = false
+                    setRequestProperty("User-Agent", "CornLauncher-PluginManager/1.0")
+                }
+            } else conn
+            try {
+                val finalCode = targetConn.responseCode
+                require(finalCode in 200..299) { "HTTP $finalCode при загрузке плагина" }
+                val bytes = targetConn.inputStream.use { ins ->
+                    val out = java.io.ByteArrayOutputStream()
+                    val buf = ByteArray(4096)
+                    var total = 0
+                    while (true) {
+                        val read = ins.read(buf)
+                        if (read <= 0) break
+                        total += read
+                        require(total <= MAX_MANIFEST_BYTES) { "Файл по URL превышает лимит 256 KB" }
+                        out.write(buf, 0, read)
+                    }
+                    out.toByteArray()
+                }
+                val text = String(bytes, StandardCharsets.UTF_8)
+                importFromJsonString(context, text, "url_import").getOrThrow()
+            } finally {
+                if (targetConn !== conn) targetConn.disconnect()
+            }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    fun importFromUri(context: Context, uri: Uri): Result<InstalledPlugin> = runCatching {
+        val appCtx = context.applicationContext
+        val raw = appCtx.contentResolver.openInputStream(uri)?.use { ins ->
+            val bytes = ins.readBytes()
+            require(bytes.isNotEmpty()) { "Выбран пустой файл" }
+            require(bytes.size <= MAX_MANIFEST_BYTES) { "Манифест плагина превышает лимит 256 KB" }
+            String(bytes, StandardCharsets.UTF_8)
+        } ?: throw IllegalStateException("Не удалось прочитать выбранный файл")
+        importFromJsonString(appCtx, raw, "local_import").getOrThrow()
     }.onFailure { err ->
         appendErrorLog(context.applicationContext, "import", "import_uri", err.message ?: "Import failed", err)
     }

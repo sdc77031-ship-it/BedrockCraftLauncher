@@ -31,8 +31,6 @@ import androidx.compose.material.icons.rounded.DashboardCustomize
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -77,7 +75,6 @@ import com.bedrockcraft.launcher.core.common.FormatUtils
 import com.bedrockcraft.launcher.core.model.CompatibilityLevel
 import com.bedrockcraft.launcher.core.model.PluginPermission
 import com.bedrockcraft.launcher.core.model.ServerPingStatus
-import com.bedrockcraft.launcher.core.model.VoiceConnectionState
 import com.bedrockcraft.launcher.ui.components.ClientButton
 import com.bedrockcraft.launcher.ui.components.ClientButtonStyle
 import com.bedrockcraft.launcher.ui.components.ClientIconButton
@@ -91,7 +88,6 @@ fun HomeScreen(
     vm: MainViewModel,
     onNavigateVersions: () -> Unit,
     onNavigateServers: () -> Unit,
-    onNavigateVoice: () -> Unit,
     onNavigateSettings: () -> Unit,
     onNavigatePerformance: () -> Unit,
     onNavigateWorlds: () -> Unit,
@@ -115,7 +111,6 @@ fun HomeScreen(
     val news by vm.news.collectAsStateWithLifecycle()
     val newsRefreshing by vm.newsRefreshing.collectAsStateWithLifecycle()
     val newsOffline by vm.newsOffline.collectAsStateWithLifecycle()
-    val voiceState by vm.voiceState.collectAsStateWithLifecycle()
     val unreadCount by vm.unreadNotifications.collectAsStateWithLifecycle()
     val notifications by vm.notifications.collectAsStateWithLifecycle()
     val installedPlugins by vm.installedPlugins.collectAsStateWithLifecycle()
@@ -130,6 +125,36 @@ fun HomeScreen(
                     !it.manifest.homeBannerText.isNullOrBlank()
             }
             .mapNotNull { it.manifest.homeBannerText }
+    }
+
+    val pluginWidgets = remember(installedPlugins, pluginSafeMode) {
+        if (pluginSafeMode) emptyList()
+        else installedPlugins
+            .filter {
+                it.enabled && !it.safeModeDisabled && it.isCompatible &&
+                    it.grantedPermissions.contains(PluginPermission.HOME_WIDGET)
+            }
+            .flatMap { p -> p.manifest.extraWidgets.map { w -> p.manifest.name to w } }
+            .take(8)
+    }
+
+    fun navigatePluginRoute(route: String?) {
+        when (route?.lowercase()) {
+            "versions" -> onNavigateVersions()
+            "forge" -> onNavigateForge()
+            "addons" -> onNavigateForge()
+            "plugins" -> onNavigatePlugins()
+            "settings" -> onNavigateSettings()
+            "performance" -> onNavigatePerformance()
+            "appearance" -> onNavigateAppearance()
+            "hud_editor" -> onNavigateHudEditor()
+            "virtual_keys" -> onNavigateVirtualKeys()
+            "diagnostics" -> onNavigateDiagnostics()
+            "worlds" -> onNavigateWorlds()
+            "servers" -> onNavigateServers()
+            "quick_launch" -> onNavigateQuickLaunch()
+            "xbox_accounts" -> onNavigateXboxAccounts()
+        }
     }
 
     var showVersionMenu by remember { mutableStateOf(false) }
@@ -212,23 +237,76 @@ fun HomeScreen(
                         )
                     }
                 }
-                HorizontalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outline)
+                HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outline)
             }
 
-            // Plugin banners (flat slim strip, zero puffy card)
+            // Plugin banners (flat surface strip + 1dp hairline divider)
             if (pluginBanners.isNotEmpty()) {
                 item {
                     pluginBanners.forEach { text ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
-                                .padding(horizontal = 12.dp, vertical = 5.dp)
+                                .background(MaterialTheme.colorScheme.surface)
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(text, fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(MaterialTheme.colorScheme.primary)
+                            )
+                            Text(text, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
+                        HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
                     }
+                }
+            }
+
+            // Plugin widgets (real clickable shortcuts from enabled .cornplug manifests)
+            if (pluginWidgets.isNotEmpty()) {
+                item {
+                    ClientSectionHeader("Плагины") {
+                        Text(
+                            "${pluginWidgets.size}",
+                            style = androidx.compose.ui.text.TextStyle(fontSize = 11.sp, fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                items(pluginWidgets, key = { (pName, w) -> "pw_${pName}_${w.id}" }) { (pName, w) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surface)
+                            .clickable(enabled = !w.targetRoute.isNullOrBlank()) { navigatePluginRoute(w.targetRoute) }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(com.bedrockcraft.launcher.ui.components.hexToColorSafe(w.accentHex, MaterialTheme.colorScheme.primary))
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(w.title, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                w.body.ifBlank { pName },
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (!w.targetRoute.isNullOrBlank()) {
+                            ClientTag(w.targetRoute!!, MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
                 }
             }
 
@@ -351,51 +429,6 @@ fun HomeScreen(
                     ClientButton("Diagnostics", onNavigateDiagnostics, icon = Icons.Rounded.Speed, style = ClientButtonStyle.GHOST, heightDp = 28)
                     ClientButton("Appearance", onNavigateAppearance, icon = Icons.Rounded.Wallpaper, style = ClientButtonStyle.GHOST, heightDp = 28)
                     ClientButton("HUD", onNavigateHudEditor, icon = Icons.Rounded.DashboardCustomize, style = ClientButtonStyle.GHOST, heightDp = 28)
-                }
-                HorizontalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outline)
-            }
-
-            // Voice status flat row
-            item {
-                val statusText = when (voiceState.connectionState) {
-                    VoiceConnectionState.CONNECTED -> voiceState.currentRoom?.name ?: stringResource(R.string.voice_connected)
-                    VoiceConnectionState.DISABLED -> stringResource(R.string.voice_disabled)
-                    VoiceConnectionState.CONNECTING -> "Connecting…"
-                    VoiceConnectionState.ERROR -> voiceState.errorMessage ?: "Error"
-                    else -> stringResource(R.string.voice_disconnected)
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onNavigateVoice)
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        if (voiceState.selfMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
-                        contentDescription = null,
-                        tint = when {
-                            voiceState.selfMuted -> BedrockColors.Danger
-                            voiceState.currentRoom != null -> BedrockColors.Emerald
-                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Text(stringResource(R.string.voice_status_label), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.width(8.dp))
-                    Text(statusText, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    if (voiceState.currentRoom != null) {
-                        ClientIconButton(
-                            icon = if (voiceState.selfMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
-                            contentDescription = stringResource(R.string.mute),
-                            tint = if (voiceState.selfMuted) BedrockColors.Danger else BedrockColors.Emerald,
-                            onClick = { vm.toggleMute() },
-                            sizeDp = 26
-                        )
-                    } else {
-                        Text(profile.friendCode.ifBlank { "Open" }, fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
                 }
                 HorizontalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outline)
             }
@@ -593,13 +626,6 @@ fun HomeScreen(
                                 Text(n.title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 Text(n.body, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(FormatUtils.formatDateTime(n.createdAt), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                if (!n.payloadRoomId.isNullOrBlank()) {
-                                    TextButton(onClick = {
-                                        vm.joinVoiceRoom(n.payloadRoomId!!)
-                                        showNotifDialog = false
-                                        onNavigateVoice()
-                                    }) { Text(stringResource(R.string.join), fontSize = 11.sp) }
-                                }
                             }
                             HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
                         }

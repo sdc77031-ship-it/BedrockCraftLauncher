@@ -2,8 +2,8 @@ package com.bedrockcraft.launcher.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -35,22 +35,17 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Update
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
+
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -65,7 +60,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -82,7 +76,12 @@ import com.bedrockcraft.launcher.core.model.AddonType
 import com.bedrockcraft.launcher.core.model.CompatibilityStatus
 import com.bedrockcraft.launcher.core.model.PackSubCategory
 import com.bedrockcraft.launcher.core.model.VersionCompatibility
-import com.bedrockcraft.launcher.ui.theme.BedrockColors
+import com.bedrockcraft.launcher.ui.components.ClientButton
+import com.bedrockcraft.launcher.ui.components.ClientButtonStyle
+import com.bedrockcraft.launcher.ui.components.ClientSearchField
+import com.bedrockcraft.launcher.ui.components.ClientTag
+import com.bedrockcraft.launcher.ui.theme.CornRadii
+import com.bedrockcraft.launcher.ui.theme.CornTokens
 import java.io.File
 
 @Composable
@@ -190,18 +189,13 @@ fun AddonsScreen(
                             }
                         }
                     }
-                    Button(
+                    ClientButton(
+                        text = "Import",
+                        icon = Icons.Rounded.FileUpload,
+                        style = ClientButtonStyle.PRIMARY,
                         onClick = { picker.launch(arrayOf("*/*")) },
-                        shape = RoundedCornerShape(4.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = Color(0xFF041C0E)
-                        )
-                    ) {
-                        Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Import", fontWeight = FontWeight.Bold)
-                    }
+                        heightDp = 32
+                    )
                 }
             }
         }
@@ -224,33 +218,33 @@ fun AddonsScreen(
                     }
                 }
                 items(forgeItems, key = { "avail_${it.id}" }) { item ->
-                    Card(
-                        shape = RoundedCornerShape(4.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                    val shape = RoundedCornerShape(CornRadii.container)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(shape)
+                            .background(MaterialTheme.colorScheme.surface)
+                            .border(CornTokens.BorderWidth, MaterialTheme.colorScheme.outline, shape)
+                            .padding(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(item.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(
-                                    "${item.author} • v${item.version} • ${item.mcCompatibility}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Button(
-                                onClick = { vm.downloadAndInstallForgeItem(item) },
-                                enabled = item.downloadUrl != null
-                            ) {
-                                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(if (item.downloadUrl != null) "Get" else "Forge")
-                            }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(item.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                "${item.author} • v${item.version} • ${item.mcCompatibility}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
+                        ClientButton(
+                            text = if (item.downloadUrl != null) "Get" else "Forge",
+                            icon = Icons.Rounded.Download,
+                            style = ClientButtonStyle.PRIMARY,
+                            enabled = item.downloadUrl != null,
+                            onClick = { vm.downloadAndInstallForgeItem(item) },
+                            heightDp = 30
+                        )
                     }
                 }
             }
@@ -259,13 +253,10 @@ fun AddonsScreen(
 
         Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
             Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
+            ClientSearchField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text(stringResource(R.string.search_hint)) },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                singleLine = true,
-                shape = RoundedCornerShape(4.dp),
+                placeholder = stringResource(R.string.search_hint),
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -274,39 +265,41 @@ fun AddonsScreen(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 PackSubCategory.entries.forEach { cat ->
-                    FilterChip(
-                        selected = subFilter == cat,
+                    ClientButton(
+                        text = cat.name.lowercase().replaceFirstChar { it.titlecase() },
+                        style = if (subFilter == cat) ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY,
                         onClick = { subFilter = cat },
-                        label = { Text(cat.name.lowercase().replaceFirstChar { it.uppercase() }) }
+                        heightDp = 28
                     )
                 }
             }
 
-            Card(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                shape = RoundedCornerShape(4.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp)
+                    .clip(RoundedCornerShape(CornRadii.control))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .border(CornTokens.BorderWidth, MaterialTheme.colorScheme.outline, RoundedCornerShape(CornRadii.control))
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Rounded.Info, contentDescription = null, tint = BedrockColors.TealGlow, modifier = Modifier.size(16.dp))
-                    Text(
-                        stringResource(R.string.scoped_storage_note),
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.weight(1f)
+                Icon(Icons.Rounded.Info, contentDescription = null, tint = CornTokens.Amber, modifier = Modifier.size(16.dp))
+                Text(
+                    stringResource(R.string.scoped_storage_note),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                val targetInst = instances.firstOrNull { it.isPrimary } ?: instances.firstOrNull()
+                if (targetInst != null && addons.any { it.isEnabled }) {
+                    ClientButton(
+                        text = "Apply Order",
+                        style = ClientButtonStyle.PRIMARY,
+                        onClick = { vm.applyPackOrderToInstance(targetInst.id, addons) },
+                        heightDp = 28
                     )
-                    val targetInst = instances.firstOrNull { it.isPrimary } ?: instances.firstOrNull()
-                    if (targetInst != null && addons.any { it.isEnabled }) {
-                        com.bedrockcraft.launcher.ui.components.ClientButton(
-                            text = "Apply Order",
-                            style = com.bedrockcraft.launcher.ui.components.ClientButtonStyle.PRIMARY,
-                            onClick = { vm.applyPackOrderToInstance(targetInst.id, addons) },
-                            heightDp = 26
-                        )
-                    }
                 }
             }
 
@@ -358,7 +351,7 @@ fun AddonsScreen(
                         AsyncImage(
                             model = File(item.iconPath!!),
                             contentDescription = item.name,
-                            modifier = Modifier.size(72.dp).clip(RoundedCornerShape(4.dp)),
+                            modifier = Modifier.size(72.dp).clip(RoundedCornerShape(CornRadii.control)),
                             contentScale = ContentScale.Crop
                         )
                     }
@@ -366,7 +359,7 @@ fun AddonsScreen(
                     if (item.author.isNotBlank()) Text("Author: ${item.author}", style = MaterialTheme.typography.bodySmall)
                     Text("Version: v${item.version} • Load Order: #${item.loadOrder + 1}", style = MaterialTheme.typography.bodySmall)
                     Text("Min Engine: ${item.minEngineVersion ?: "unspecified"}", style = MaterialTheme.typography.bodySmall)
-                    Text("Compatibility vs ${targetMcVer ?: "?"}: ${compat.name}", style = MaterialTheme.typography.bodySmall, color = BedrockColors.TealGlow)
+                    Text("Compatibility vs ${targetMcVer ?: "?"}: ${compat.name}", style = MaterialTheme.typography.bodySmall, color = CornTokens.Amber)
                     Text("UUID: ${item.uuid}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("File: ${item.fileName} (${FormatUtils.formatBytes(item.sizeBytes)})", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (item.description.isNotBlank()) {
@@ -409,21 +402,25 @@ private fun AddonCard(
         CompatibilityStatus.UNKNOWN -> stringResource(R.string.compat_unknown)
     }
     val compatColor = when (compat) {
-        CompatibilityStatus.COMPATIBLE -> BedrockColors.EmeraldBright
-        CompatibilityStatus.MAY_NEED_UPDATE -> BedrockColors.Warning
+        CompatibilityStatus.COMPATIBLE -> CornTokens.StatusSuccess
+        CompatibilityStatus.MAY_NEED_UPDATE -> CornTokens.StatusWarning
         CompatibilityStatus.UNKNOWN -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
-    Card(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onInspect),
-        shape = RoundedCornerShape(4.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+    val cardShape = RoundedCornerShape(CornRadii.container)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(cardShape)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(CornTokens.BorderWidth, MaterialTheme.colorScheme.outline, cardShape)
+            .clickable(onClick = onInspect)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(
-                    modifier = Modifier.size(50.dp).clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+                    modifier = Modifier.size(50.dp).clip(RoundedCornerShape(CornRadii.control)).background(MaterialTheme.colorScheme.surfaceVariant),
                     contentAlignment = Alignment.Center
                 ) {
                     if (!item.iconPath.isNullOrBlank() && File(item.iconPath!!).exists()) {
@@ -445,23 +442,9 @@ private fun AddonCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 3.dp)) {
-                        Surface(shape = RoundedCornerShape(6.dp), color = compatColor.copy(alpha = 0.16f)) {
-                            Text(
-                                text = compatLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = compatColor,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
+                        ClientTag(compatLabel, compatColor)
                         if (item.hasUpdate) {
-                            Surface(shape = RoundedCornerShape(6.dp), color = BedrockColors.Warning.copy(alpha = 0.2f)) {
-                                Text(
-                                    text = "Update ${item.latestVersion}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = BedrockColors.Warning,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
-                            }
+                            ClientTag("Update ${item.latestVersion}", CornTokens.StatusWarning)
                         }
                     }
                 }
@@ -486,7 +469,7 @@ private fun AddonCard(
                         Icon(
                             if (item.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                             contentDescription = "Favorite",
-                            tint = if (item.isFavorite) BedrockColors.Danger else MaterialTheme.colorScheme.onSurfaceVariant
+                            tint = if (item.isFavorite) CornTokens.StatusError else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     if (showReorder) {
@@ -498,24 +481,27 @@ private fun AddonCard(
                         }
                     }
                     IconButton(onClick = onDelete) {
-                        Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.delete), tint = BedrockColors.Danger)
+                        Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.delete), tint = CornTokens.StatusError)
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (item.hasUpdate) {
-                        Button(onClick = onUpdate, shape = RoundedCornerShape(4.dp), colors = ButtonDefaults.buttonColors(containerColor = BedrockColors.Warning)) {
-                            Icon(Icons.Rounded.Update, contentDescription = null, modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Update")
-                        }
+                        ClientButton(
+                            text = "Update",
+                            icon = Icons.Rounded.Update,
+                            style = ClientButtonStyle.PRIMARY,
+                            onClick = onUpdate,
+                            heightDp = 30
+                        )
                     }
-                    OutlinedButton(onClick = onOpen, shape = RoundedCornerShape(4.dp)) {
-                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Open")
-                    }
+                    ClientButton(
+                        text = "Open",
+                        icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                        style = ClientButtonStyle.SECONDARY,
+                        onClick = onOpen,
+                        heightDp = 30
+                    )
                 }
             }
         }
-    }
 }

@@ -306,7 +306,7 @@ fun VirtualKeysScreen(
                     contentAlignment = align
                 ) {
                     val display = buildString {
-                        if (btn.iconName.isNotBlank() && !btn.showText) append(btn.iconName.take(3).uppercase())
+                        if (btn.iconName.isNotBlank() && !btn.showText) append(btn.iconName.take(3))
                         else {
                             if (btn.showText) append(btn.label)
                             if (btn.comboKeyCodes.isNotEmpty()) append("+${btn.comboKeyCodes.size}")

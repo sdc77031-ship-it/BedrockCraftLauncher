@@ -6,8 +6,8 @@ add_library(bcl_loader SHARED bcl_loader.cpp)
 target_compile_features(bcl_loader PRIVATE cxx_std_20)
 target_compile_options(bcl_loader PRIVATE -Wall -Wextra -fPIC)
 
-# Enforce 16KB ELF PT_LOAD alignment for Android 15/16 compatibility
-target_link_options(bcl_loader PRIVATE "-Wl,-z,max-page-size=16384")
+# Enforce 16KB ELF PT_LOAD alignment for Android 15/16 compatibility and drop DWARF debug sections
+target_link_options(bcl_loader PRIVATE "-Wl,-z,max-page-size=16384" "-Wl,--strip-debug")
 
 find_library(LOG_LIB log REQUIRED)
 find_library(DL_LIB dl REQUIRED)

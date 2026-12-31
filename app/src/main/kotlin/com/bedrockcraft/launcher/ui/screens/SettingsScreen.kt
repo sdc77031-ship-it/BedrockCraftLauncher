@@ -4,8 +4,8 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -20,9 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -51,10 +49,10 @@ import com.bedrockcraft.launcher.core.common.FormatUtils
 import com.bedrockcraft.launcher.core.common.PermissionHelper
 import com.bedrockcraft.launcher.core.model.AppLanguage
 import com.bedrockcraft.launcher.core.model.AppThemeMode
-import com.bedrockcraft.launcher.core.model.ProximityCurve
-import com.bedrockcraft.launcher.core.model.VoiceAudioQuality
-import com.bedrockcraft.launcher.core.model.VoiceTransmissionMode
-import com.bedrockcraft.launcher.ui.theme.BedrockColors
+import com.bedrockcraft.launcher.ui.components.ClientButton
+import com.bedrockcraft.launcher.ui.components.ClientButtonStyle
+import com.bedrockcraft.launcher.ui.theme.CornRadii
+import com.bedrockcraft.launcher.ui.theme.CornTokens
 
 @Composable
 fun SettingsScreen(
@@ -76,10 +74,6 @@ fun SettingsScreen(
     val instances by vm.instances.collectAsStateWithLifecycle()
     val updateResult by vm.updateResult.collectAsStateWithLifecycle()
 
-    var serverUrlDraft by remember(settings.voiceServerUrl) { mutableStateOf(settings.voiceServerUrl) }
-    var turnUrlDraft by remember(settings.turnServerUrl) { mutableStateOf(settings.turnServerUrl) }
-    var turnUserDraft by remember(settings.turnUsername) { mutableStateOf(settings.turnUsername) }
-    var turnCredDraft by remember(settings.turnCredential) { mutableStateOf(settings.turnCredential) }
     var updateFeedDraft by remember(settings.updateFeedUrl) { mutableStateOf(settings.updateFeedUrl) }
 
     val runtimePermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -119,25 +113,25 @@ fun SettingsScreen(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    OutlinedButton(onClick = onNavigateAppearance, shape = RoundedCornerShape(6.dp)) {
+                    OutlinedButton(onClick = onNavigateAppearance, shape = RoundedCornerShape(CornRadii.control)) {
                         Text("Backgrounds / Video")
                     }
-                    OutlinedButton(onClick = onNavigateHudEditor, shape = RoundedCornerShape(6.dp)) {
+                    OutlinedButton(onClick = onNavigateHudEditor, shape = RoundedCornerShape(CornRadii.control)) {
                         Text("HUD Editor")
                     }
-                    OutlinedButton(onClick = onNavigatePerformance, shape = RoundedCornerShape(6.dp)) {
+                    OutlinedButton(onClick = onNavigatePerformance, shape = RoundedCornerShape(CornRadii.control)) {
                         Text(stringResource(R.string.perf_title))
                     }
-                    OutlinedButton(onClick = onNavigateServers, shape = RoundedCornerShape(4.dp)) {
+                    OutlinedButton(onClick = onNavigateServers, shape = RoundedCornerShape(CornRadii.control)) {
                         Text(stringResource(R.string.nav_servers))
                     }
-                    OutlinedButton(onClick = onNavigateWorlds, shape = RoundedCornerShape(4.dp)) {
+                    OutlinedButton(onClick = onNavigateWorlds, shape = RoundedCornerShape(CornRadii.control)) {
                         Text(stringResource(R.string.worlds_title))
                     }
-                    OutlinedButton(onClick = onNavigateScreenshots, shape = RoundedCornerShape(4.dp)) {
+                    OutlinedButton(onClick = onNavigateScreenshots, shape = RoundedCornerShape(CornRadii.control)) {
                         Text(stringResource(R.string.screenshots_title))
                     }
-                    OutlinedButton(onClick = onNavigateHistory, shape = RoundedCornerShape(4.dp)) {
+                    OutlinedButton(onClick = onNavigateHistory, shape = RoundedCornerShape(CornRadii.control)) {
                         Text(stringResource(R.string.history_title))
                     }
                 }
@@ -150,36 +144,30 @@ fun SettingsScreen(
                 Text(stringResource(R.string.theme_label), style = MaterialTheme.typography.labelMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AppThemeMode.entries.forEach { mode ->
-                        FilterChip(
-                            selected = settings.themeMode == mode,
+                        ClientButton(
+                            text = when (mode) {
+                                AppThemeMode.SYSTEM -> stringResource(R.string.theme_system)
+                                AppThemeMode.DARK -> stringResource(R.string.theme_dark)
+                                AppThemeMode.LIGHT -> stringResource(R.string.theme_light)
+                            },
+                            style = if (settings.themeMode == mode) ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY,
                             onClick = { vm.updateSettings { it.copy(themeMode = mode) } },
-                            label = {
-                                Text(
-                                    when (mode) {
-                                        AppThemeMode.SYSTEM -> stringResource(R.string.theme_system)
-                                        AppThemeMode.DARK -> stringResource(R.string.theme_dark)
-                                        AppThemeMode.LIGHT -> stringResource(R.string.theme_light)
-                                    }
-                                )
-                            }
+                            heightDp = 30
                         )
                     }
                 }
                 Text(stringResource(R.string.language_label), style = MaterialTheme.typography.labelMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AppLanguage.entries.forEach { lang ->
-                        FilterChip(
-                            selected = settings.language == lang,
+                        ClientButton(
+                            text = when (lang) {
+                                AppLanguage.SYSTEM -> stringResource(R.string.lang_system)
+                                AppLanguage.RU -> stringResource(R.string.lang_ru)
+                                AppLanguage.EN -> stringResource(R.string.lang_en)
+                            },
+                            style = if (settings.language == lang) ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY,
                             onClick = { vm.setLanguage(lang) },
-                            label = {
-                                Text(
-                                    when (lang) {
-                                        AppLanguage.SYSTEM -> stringResource(R.string.lang_system)
-                                        AppLanguage.RU -> stringResource(R.string.lang_ru)
-                                        AppLanguage.EN -> stringResource(R.string.lang_en)
-                                    }
-                                )
-                            }
+                            heightDp = 30
                         )
                     }
                 }
@@ -251,117 +239,12 @@ fun SettingsScreen(
             }
         }
 
-        // Voice Chat (WebRTC + Opus)
-        item {
-            SettingsCard(stringResource(R.string.section_voice)) {
-                SwitchRow(
-                    title = stringResource(R.string.voice_enabled_toggle),
-                    checked = settings.voiceEnabled,
-                    onCheckedChange = { v -> vm.updateSettings { it.copy(voiceEnabled = v) } }
-                )
-                OutlinedTextField(
-                    value = serverUrlDraft,
-                    onValueChange = { serverUrlDraft = it },
-                    label = { Text(stringResource(R.string.voice_server_url)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = {
-                        vm.updateSettings { it.copy(voiceServerUrl = serverUrlDraft.trim()) }
-                        vm.testVoiceServer(serverUrlDraft.trim())
-                    }) { Text(stringResource(R.string.test_connection)) }
-                    OutlinedButton(onClick = {
-                        vm.updateSettings { it.copy(voiceServerUrl = serverUrlDraft.trim()) }
-                        vm.refreshVoiceAndSocial()
-                    }) { Text(stringResource(R.string.save)) }
-                }
-                Text(stringResource(R.string.transmission_mode), style = MaterialTheme.typography.labelMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = settings.transmissionMode == VoiceTransmissionMode.VOICE_ACTIVITY,
-                        onClick = { vm.updateSettings { it.copy(transmissionMode = VoiceTransmissionMode.VOICE_ACTIVITY) } },
-                        label = { Text(stringResource(R.string.mode_vad)) }
-                    )
-                    FilterChip(
-                        selected = settings.transmissionMode == VoiceTransmissionMode.PUSH_TO_TALK,
-                        onClick = { vm.updateSettings { it.copy(transmissionMode = VoiceTransmissionMode.PUSH_TO_TALK) } },
-                        label = { Text(stringResource(R.string.mode_ptt)) }
-                    )
-                }
-                Text(stringResource(R.string.audio_quality), style = MaterialTheme.typography.labelMedium)
-                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    VoiceAudioQuality.entries.forEach { q ->
-                        FilterChip(
-                            selected = settings.audioQuality == q,
-                            onClick = { vm.updateSettings { it.copy(audioQuality = q) } },
-                            label = { Text("${q.name} (${q.label})") }
-                        )
-                    }
-                }
-                Text("${stringResource(R.string.vad_sensitivity)}: ${(settings.vadThreshold * 100).toInt()}%", style = MaterialTheme.typography.labelMedium)
-                Slider(
-                    value = settings.vadThreshold,
-                    onValueChange = { v -> vm.updateSettings { it.copy(vadThreshold = v) } },
-                    valueRange = 0.02f..0.4f
-                )
-                Text("${stringResource(R.string.mic_gain)}: ${(settings.micGain * 100).toInt()}%", style = MaterialTheme.typography.labelMedium)
-                Slider(
-                    value = settings.micGain,
-                    onValueChange = { v -> vm.updateSettings { it.copy(micGain = v) } },
-                    valueRange = 0.5f..2.0f
-                )
-                Text("${stringResource(R.string.proximity_radius)}: ${settings.proximityRadius.toInt()} blocks", style = MaterialTheme.typography.labelMedium)
-                Slider(
-                    value = settings.proximityRadius,
-                    onValueChange = { v -> vm.updateSettings { it.copy(proximityRadius = v) } },
-                    valueRange = 10f..120f
-                )
-                Text(stringResource(R.string.proximity_curve), style = MaterialTheme.typography.labelMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ProximityCurve.entries.forEach { curve ->
-                        FilterChip(
-                            selected = settings.proximityCurve == curve,
-                            onClick = { vm.updateSettings { it.copy(proximityCurve = curve) } },
-                            label = { Text(curve.name) }
-                        )
-                    }
-                }
-                OutlinedTextField(
-                    value = turnUrlDraft,
-                    onValueChange = { turnUrlDraft = it },
-                    label = { Text(stringResource(R.string.turn_server_optional)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (turnUrlDraft.isNotBlank()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = turnUserDraft, onValueChange = { turnUserDraft = it }, label = { Text("User") }, singleLine = true, modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = turnCredDraft, onValueChange = { turnCredDraft = it }, label = { Text("Pass") }, singleLine = true, modifier = Modifier.weight(1f))
-                    }
-                    OutlinedButton(onClick = {
-                        vm.updateSettings {
-                            it.copy(turnServerUrl = turnUrlDraft.trim(), turnUsername = turnUserDraft.trim(), turnCredential = turnCredDraft)
-                        }
-                    }) { Text("Save TURN") }
-                }
-            }
-        }
-
         // Android Permissions Manager
         item {
             SettingsCard(stringResource(R.string.section_permissions)) {
-                PermissionRow(stringResource(R.string.perm_mic), perms.recordAudioGranted) {
-                    runtimePermLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     PermissionRow(stringResource(R.string.perm_notif), perms.notificationsGranted) {
                         runtimePermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    }
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    PermissionRow(stringResource(R.string.perm_bt), perms.bluetoothConnectGranted) {
-                        runtimePermLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
                     }
                 }
                 PermissionRow(stringResource(R.string.perm_overlay), perms.overlayGranted) {
@@ -376,17 +259,11 @@ fun SettingsScreen(
         // Notifications
         item {
             SettingsCard(stringResource(R.string.section_notifications)) {
-                SwitchRow(stringResource(R.string.notify_invites), checked = settings.notifyVoiceInvites) { v ->
-                    vm.updateSettings { it.copy(notifyVoiceInvites = v) }
-                }
                 SwitchRow(stringResource(R.string.notify_dms), checked = settings.notifyDirectMessages) { v ->
                     vm.updateSettings { it.copy(notifyDirectMessages = v) }
                 }
                 SwitchRow(stringResource(R.string.notify_online), checked = settings.notifyFriendOnline) { v ->
                     vm.updateSettings { it.copy(notifyFriendOnline = v) }
-                }
-                SwitchRow(stringResource(R.string.notify_bg), checked = settings.notifyVoiceBackground) { v ->
-                    vm.updateSettings { it.copy(notifyVoiceBackground = v) }
                 }
             }
         }
@@ -401,16 +278,18 @@ fun SettingsScreen(
                 )
                 Text(stringResource(R.string.preferred_package), style = MaterialTheme.typography.labelMedium)
                 Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = settings.preferredMinecraftPackage == "auto",
+                    ClientButton(
+                        text = "Auto",
+                        style = if (settings.preferredMinecraftPackage == "auto") ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY,
                         onClick = { vm.updateSettings { it.copy(preferredMinecraftPackage = "auto") } },
-                        label = { Text("Auto") }
+                        heightDp = 30
                     )
                     installed.forEach { ver ->
-                        FilterChip(
-                            selected = settings.preferredMinecraftPackage == ver.packageName,
+                        ClientButton(
+                            text = ver.channel,
+                            style = if (settings.preferredMinecraftPackage == ver.packageName) ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY,
                             onClick = { vm.updateSettings { it.copy(preferredMinecraftPackage = ver.packageName) } },
-                            label = { Text(ver.channel) }
+                            heightDp = 30
                         )
                     }
                 }
@@ -457,11 +336,11 @@ fun SettingsScreen(
                     is com.bedrockcraft.launcher.core.model.UpdateCheckResult.NotConfigured ->
                         Text(stringResource(R.string.update_not_configured), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     is com.bedrockcraft.launcher.core.model.UpdateCheckResult.UpToDate ->
-                        Text("${stringResource(R.string.update_up_to_date)} (${res.checkedTag ?: res.currentVersion})", style = MaterialTheme.typography.bodySmall, color = BedrockColors.EmeraldBright)
+                        Text("${stringResource(R.string.update_up_to_date)} (${res.checkedTag ?: res.currentVersion})", style = MaterialTheme.typography.bodySmall, color = CornTokens.StatusSuccess)
                     is com.bedrockcraft.launcher.core.model.UpdateCheckResult.UpdateAvailable ->
-                        Text("${stringResource(R.string.update_available)}: ${res.latestVersion}\n${res.notes.take(240)}", style = MaterialTheme.typography.bodySmall, color = BedrockColors.TealGlow)
+                        Text("${stringResource(R.string.update_available)}: ${res.latestVersion}\n${res.notes.take(240)}", style = MaterialTheme.typography.bodySmall, color = CornTokens.Amber)
                     is com.bedrockcraft.launcher.core.model.UpdateCheckResult.Error ->
-                        Text("${stringResource(R.string.update_error)}: ${res.message}", style = MaterialTheme.typography.bodySmall, color = BedrockColors.Warning)
+                        Text("${stringResource(R.string.update_error)}: ${res.message}", style = MaterialTheme.typography.bodySmall, color = CornTokens.StatusWarning)
                 }
             }
         }
@@ -480,7 +359,7 @@ fun SettingsScreen(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    OutlinedButton(onClick = { vm.refreshAuthLog() }, shape = RoundedCornerShape(4.dp)) {
+                    OutlinedButton(onClick = { vm.refreshAuthLog() }, shape = RoundedCornerShape(CornRadii.control)) {
                         Text(stringResource(R.string.refresh))
                     }
                     if (mcLogcat.isNotBlank()) {
@@ -488,7 +367,7 @@ fun SettingsScreen(
                             val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                             cm.setPrimaryClip(android.content.ClipData.newPlainText("BclMcLogcat", mcLogcat))
                             vm.emitMessage(context.getString(R.string.copied))
-                        }, shape = RoundedCornerShape(4.dp)) {
+                        }, shape = RoundedCornerShape(CornRadii.control)) {
                             Text("Logcat")
                         }
                     }
@@ -497,10 +376,10 @@ fun SettingsScreen(
                             val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                             cm.setPrimaryClip(android.content.ClipData.newPlainText("BclAuthLog", authLog))
                             vm.emitMessage(context.getString(R.string.copied))
-                        }, shape = RoundedCornerShape(4.dp)) {
+                        }, shape = RoundedCornerShape(CornRadii.control)) {
                             Text(stringResource(R.string.copy))
                         }
-                        OutlinedButton(onClick = { vm.clearAuthLog() }, shape = RoundedCornerShape(4.dp)) {
+                        OutlinedButton(onClick = { vm.clearAuthLog() }, shape = RoundedCornerShape(CornRadii.control)) {
                             Text(stringResource(R.string.clear_all))
                         }
                     }
@@ -562,7 +441,7 @@ fun SettingsScreen(
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    "ARM64 • Instances: ${instances.size} (${FormatUtils.formatBytes(totalDataBytes)}) • Vulkan: ${if (vm.isVulkanSupported()) "Yes" else "No"}",
+                    "${Build.SUPPORTED_ABIS.firstOrNull().orEmpty()} • Instances: ${instances.size} (${FormatUtils.formatBytes(totalDataBytes)}) • Vulkan: ${if (vm.isVulkanSupported()) "Yes" else "No"}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -574,16 +453,18 @@ fun SettingsScreen(
 
 @Composable
 private fun SettingsCard(title: String, content: @Composable () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(4.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline)
+    val shape = RoundedCornerShape(CornRadii.container)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(CornTokens.BorderWidth, MaterialTheme.colorScheme.outline, shape)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-            content()
-        }
+        Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+        content()
     }
 }
 
@@ -613,9 +494,9 @@ private fun PermissionRow(label: String, granted: Boolean, onRequest: () -> Unit
     ) {
         Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
         if (granted) {
-            Text(stringResource(R.string.granted), style = MaterialTheme.typography.labelMedium, color = BedrockColors.EmeraldBright, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.granted), style = MaterialTheme.typography.labelMedium, color = CornTokens.StatusSuccess, fontWeight = FontWeight.Bold)
         } else {
-            OutlinedButton(onClick = onRequest, shape = RoundedCornerShape(4.dp)) { Text(stringResource(R.string.grant)) }
+            OutlinedButton(onClick = onRequest, shape = RoundedCornerShape(CornRadii.control)) { Text(stringResource(R.string.grant)) }
         }
     }
 }

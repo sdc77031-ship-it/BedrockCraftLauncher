@@ -93,7 +93,11 @@ class BclAppComponentFactory : CoreComponentFactory() {
             .joinToString(File.pathSeparator)
 
     private fun buildLibrarySearchPath(activeDir: File, aInfo: ApplicationInfo): String {
-        val abi = if (Process.is64Bit()) "arm64-v8a" else "armeabi-v7a"
+        val abi = if (Process.is64Bit()) {
+            Build.SUPPORTED_64_BIT_ABIS.firstOrNull() ?: "arm64-v8a"
+        } else {
+            Build.SUPPORTED_32_BIT_ABIS.firstOrNull() ?: "armeabi-v7a"
+        }
         return buildList {
             add(activeDir.absolutePath)
             if (!aInfo.nativeLibraryDir.isNullOrBlank()) {

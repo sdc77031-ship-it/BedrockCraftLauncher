@@ -18,7 +18,7 @@ import com.bedrockcraft.launcher.core.model.CustomThemeTokens
 
 /**
  * Unified Corn Launcher ("Кукурузный Лаунчер") design tokens.
- * Single muted warm corn-amber accent on calm neutral charcoal surfaces (zero neon/teal/rainbow).
+ * Strict 4dp spacing grid, flat neutral dark palette, single muted amber accent (#C9943A).
  */
 object CornSpacing {
     val xs = 4.dp
@@ -27,31 +27,38 @@ object CornSpacing {
     val lg = 16.dp
 }
 
-/**
- * Unified Corn Launcher ("Кукурузный Лаунчер") flat dark design tokens.
- * Single restrained corn-amber accent (#D49B35) on flat neutral charcoal surfaces.
- */
+object CornRadii {
+    val badge = 6.dp
+    val control = 8.dp
+    val container = 10.dp
+}
+
 object CornTokens {
-    val Amber = Color(0xFFD49B35)
-    val AmberBright = Color(0xFFD49B35)
-    val AmberDark = Color(0xFFB88328)
-    val AmberContainerDark = Color(0xFF2B2416)
+    val BorderWidth = 1.dp
+    val RowHeight = 52.dp
+
+    val Amber = Color(0xFFC9943A)
+    val AmberBright = Color(0xFFC9943A)
+    val AmberPressed = Color(0xFFAD7E2F)
+    val AmberDark = Color(0xFF9E7326)
+    val OnAccent = Color(0xFF12100A)
+    val AmberContainerDark = Color(0xFF282115)
     val AmberContainerLight = Color(0xFFF3E6CA)
 
-    val NeutralDarkBg = Color(0xFF0F1012)
-    val NeutralDarkSidebar = Color(0xFF0F1012)
-    val NeutralDarkSurface = Color(0xFF17191C)
-    val NeutralDarkSurfaceHigh = Color(0xFF202328)
-    val NeutralDarkSurfaceElevated = Color(0xFF202328)
+    val NeutralDarkBg = Color(0xFF0E0F11)
+    val NeutralDarkSidebar = Color(0xFF0E0F11)
+    val NeutralDarkSurface = Color(0xFF16181B)
+    val NeutralDarkSurfaceHigh = Color(0xFF1F2227)
+    val NeutralDarkSurfaceElevated = Color(0xFF1F2227)
+    val NeutralDarkDivider = Color(0xFF23262C)
     val NeutralDarkOutline = Color(0xFF2C3037)
-    val NeutralDarkDivider = Color(0xFF24272D)
-    val NeutralDarkText = Color(0xFFE8EAED)
-    val NeutralDarkSecondary = Color(0xFF9AA0A6)
-    val NeutralDarkMuted = Color(0xFF6E747E)
+    val NeutralDarkText = Color(0xFFE6E8EC)
+    val NeutralDarkSecondary = Color(0xFF949AA6)
+    val NeutralDarkMuted = Color(0xFF606672)
 
-    val StatusSuccess = Color(0xFF4FA36B)
-    val StatusWarning = Color(0xFFC9923B)
-    val StatusError = Color(0xFFC95B5B)
+    val StatusSuccess = Color(0xFF4E9A68)
+    val StatusWarning = Color(0xFFC48F3B)
+    val StatusError = Color(0xFFC25959)
 
     val NeutralLightBg = Color(0xFFF4F5F7)
     val NeutralLightSidebar = Color(0xFFEBEDF1)
@@ -67,12 +74,12 @@ object BedrockColors {
     val Emerald = CornTokens.Amber
     val EmeraldBright = CornTokens.Amber
     val EmeraldDark = CornTokens.AmberDark
-    val Teal = Color(0xFF9AA0A6)
-    val TealGlow = Color(0xFF9AA0A6)
+    val Teal = CornTokens.NeutralDarkSecondary
+    val TealGlow = CornTokens.NeutralDarkSecondary
     val Success = CornTokens.StatusSuccess
     val Danger = CornTokens.StatusError
     val Warning = CornTokens.StatusWarning
-    val Info = Color(0xFF6E747E)
+    val Info = CornTokens.NeutralDarkMuted
 
     // Neutral charcoal surfaces
     val DarkBg = CornTokens.NeutralDarkBg
@@ -98,11 +105,11 @@ object BedrockColors {
 
 private val DarkScheme = darkColorScheme(
     primary = CornTokens.Amber,
-    onPrimary = Color(0xFF12100A),
+    onPrimary = CornTokens.OnAccent,
     primaryContainer = CornTokens.AmberContainerDark,
-    onPrimaryContainer = Color(0xFFE8EAED),
+    onPrimaryContainer = CornTokens.NeutralDarkText,
     secondary = CornTokens.NeutralDarkSecondary,
-    onSecondary = Color(0xFF0F1012),
+    onSecondary = CornTokens.NeutralDarkBg,
     secondaryContainer = CornTokens.NeutralDarkSurfaceHigh,
     onSecondaryContainer = CornTokens.NeutralDarkText,
     tertiary = CornTokens.NeutralDarkMuted,
@@ -121,12 +128,12 @@ private val LightScheme = lightColorScheme(
     primary = CornTokens.AmberDark,
     onPrimary = Color.White,
     primaryContainer = CornTokens.AmberContainerLight,
-    onPrimaryContainer = Color(0xFF332508),
-    secondary = Color(0xFF565E6B),
+    onPrimaryContainer = CornTokens.NeutralLightText,
+    secondary = CornTokens.NeutralLightMuted,
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE4E7EC),
-    onSecondaryContainer = Color(0xFF1A1D24),
-    tertiary = Color(0xFF475569),
+    secondaryContainer = CornTokens.NeutralLightSurfaceHigh,
+    onSecondaryContainer = CornTokens.NeutralLightText,
+    tertiary = CornTokens.NeutralLightMuted,
     background = CornTokens.NeutralLightBg,
     onBackground = CornTokens.NeutralLightText,
     surface = CornTokens.NeutralLightSurface,
@@ -134,69 +141,68 @@ private val LightScheme = lightColorScheme(
     surfaceVariant = CornTokens.NeutralLightSurfaceHigh,
     onSurfaceVariant = CornTokens.NeutralLightMuted,
     outline = CornTokens.NeutralLightOutline,
-    outlineVariant = Color(0xFFE2E5EB),
+    outlineVariant = CornTokens.NeutralLightOutline,
     error = CornTokens.StatusError
 )
 
-// Disciplined flat geometry: 6dp chips/badges, 8dp buttons/fields, 10dp cards, 12dp dialogs
+// Unified flat geometry: 6dp badges, 8dp controls/buttons/inputs, 10dp containers/dialogs (ceiling)
 private val BedrockShapes = Shapes(
-    small = RoundedCornerShape(6.dp),
-    medium = RoundedCornerShape(8.dp),
-    large = RoundedCornerShape(10.dp),
-    extraLarge = RoundedCornerShape(12.dp)
+    small = RoundedCornerShape(CornRadii.badge),
+    medium = RoundedCornerShape(CornRadii.control),
+    large = RoundedCornerShape(CornRadii.container),
+    extraLarge = RoundedCornerShape(CornRadii.container)
 )
 
-// Compact unified typography scale (zero oversized shouty headlines)
+// Single system sans-serif scale: 18-20sp screen, 12-13sp section, 14-15sp row, 12sp meta
 private val BedrockTypography = Typography(
     headlineSmall = TextStyle(
-        fontSize = 15.sp,
-        lineHeight = 20.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = (-0.15).sp
+        fontSize = 18.sp,
+        lineHeight = 24.sp,
+        fontWeight = FontWeight.SemiBold
     ),
     titleLarge = TextStyle(
-        fontSize = 14.sp,
-        lineHeight = 18.sp,
+        fontSize = 18.sp,
+        lineHeight = 24.sp,
         fontWeight = FontWeight.SemiBold
     ),
     titleMedium = TextStyle(
-        fontSize = 13.5.sp,
-        lineHeight = 17.sp,
+        fontSize = 15.sp,
+        lineHeight = 20.sp,
         fontWeight = FontWeight.SemiBold
     ),
     titleSmall = TextStyle(
-        fontSize = 13.sp,
-        lineHeight = 17.sp,
+        fontSize = 14.sp,
+        lineHeight = 19.sp,
         fontWeight = FontWeight.Medium
     ),
     bodyLarge = TextStyle(
-        fontSize = 13.sp,
-        lineHeight = 18.sp,
+        fontSize = 15.sp,
+        lineHeight = 20.sp,
         fontWeight = FontWeight.Normal
     ),
     bodyMedium = TextStyle(
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
+        fontSize = 14.sp,
+        lineHeight = 19.sp,
         fontWeight = FontWeight.Normal
     ),
     bodySmall = TextStyle(
-        fontSize = 11.5.sp,
-        lineHeight = 15.sp,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
         fontWeight = FontWeight.Normal
     ),
     labelLarge = TextStyle(
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
+        fontWeight = FontWeight.Medium
+    ),
+    labelMedium = TextStyle(
         fontSize = 12.sp,
         lineHeight = 16.sp,
         fontWeight = FontWeight.Medium
     ),
-    labelMedium = TextStyle(
-        fontSize = 11.sp,
-        lineHeight = 14.sp,
-        fontWeight = FontWeight.Medium
-    ),
     labelSmall = TextStyle(
-        fontSize = 10.sp,
-        lineHeight = 13.sp,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
         fontWeight = FontWeight.Normal
     )
 )
@@ -207,43 +213,43 @@ private fun parseHexColor(hex: String, fallback: Color): Color = runCatching {
 
 private fun CustomThemeTokens.toColorScheme() = if (isDark) {
     darkColorScheme(
-        primary = parseHexColor(primaryHex, BedrockColors.Emerald),
-        onPrimary = Color.White,
-        primaryContainer = parseHexColor(primaryHex, BedrockColors.Emerald).copy(alpha = 0.2f),
-        onPrimaryContainer = parseHexColor(textHex, BedrockColors.DarkText),
-        secondary = parseHexColor(secondaryHex, BedrockColors.Teal),
-        onSecondary = Color.White,
-        secondaryContainer = parseHexColor(secondaryHex, BedrockColors.Teal).copy(alpha = 0.2f),
-        onSecondaryContainer = parseHexColor(textHex, BedrockColors.DarkText),
-        background = parseHexColor(bgHex, BedrockColors.DarkBg),
-        onBackground = parseHexColor(textHex, BedrockColors.DarkText),
-        surface = parseHexColor(surfaceHex, BedrockColors.DarkSurface),
-        onSurface = parseHexColor(textHex, BedrockColors.DarkText),
-        surfaceVariant = parseHexColor(surfaceHighHex, BedrockColors.DarkSurfaceHigh),
-        onSurfaceVariant = parseHexColor(mutedTextHex, BedrockColors.DarkTextMuted),
-        outline = parseHexColor(outlineHex, BedrockColors.DarkOutline),
-        outlineVariant = parseHexColor(outlineHex, BedrockColors.DarkOutline).copy(alpha = 0.6f),
-        error = BedrockColors.Danger
+        primary = parseHexColor(primaryHex, CornTokens.Amber),
+        onPrimary = CornTokens.OnAccent,
+        primaryContainer = CornTokens.NeutralDarkSurfaceHigh,
+        onPrimaryContainer = parseHexColor(textHex, CornTokens.NeutralDarkText),
+        secondary = parseHexColor(secondaryHex, CornTokens.NeutralDarkSecondary),
+        onSecondary = CornTokens.NeutralDarkBg,
+        secondaryContainer = CornTokens.NeutralDarkSurfaceHigh,
+        onSecondaryContainer = parseHexColor(textHex, CornTokens.NeutralDarkText),
+        background = parseHexColor(bgHex, CornTokens.NeutralDarkBg),
+        onBackground = parseHexColor(textHex, CornTokens.NeutralDarkText),
+        surface = parseHexColor(surfaceHex, CornTokens.NeutralDarkSurface),
+        onSurface = parseHexColor(textHex, CornTokens.NeutralDarkText),
+        surfaceVariant = parseHexColor(surfaceHighHex, CornTokens.NeutralDarkSurfaceHigh),
+        onSurfaceVariant = parseHexColor(mutedTextHex, CornTokens.NeutralDarkSecondary),
+        outline = parseHexColor(outlineHex, CornTokens.NeutralDarkOutline),
+        outlineVariant = CornTokens.NeutralDarkDivider,
+        error = CornTokens.StatusError
     )
 } else {
     lightColorScheme(
-        primary = parseHexColor(primaryHex, BedrockColors.EmeraldDark),
+        primary = parseHexColor(primaryHex, CornTokens.AmberDark),
         onPrimary = Color.White,
-        primaryContainer = parseHexColor(primaryHex, BedrockColors.EmeraldDark).copy(alpha = 0.16f),
-        onPrimaryContainer = parseHexColor(textHex, BedrockColors.LightText),
-        secondary = parseHexColor(secondaryHex, Color(0xFF236E6C)),
+        primaryContainer = CornTokens.NeutralLightSurfaceHigh,
+        onPrimaryContainer = parseHexColor(textHex, CornTokens.NeutralLightText),
+        secondary = parseHexColor(secondaryHex, CornTokens.NeutralLightMuted),
         onSecondary = Color.White,
-        secondaryContainer = parseHexColor(secondaryHex, Color(0xFF236E6C)).copy(alpha = 0.16f),
-        onSecondaryContainer = parseHexColor(textHex, BedrockColors.LightText),
-        background = parseHexColor(bgHex, BedrockColors.LightBg),
-        onBackground = parseHexColor(textHex, BedrockColors.LightText),
-        surface = parseHexColor(surfaceHex, BedrockColors.LightSurface),
-        onSurface = parseHexColor(textHex, BedrockColors.LightText),
-        surfaceVariant = parseHexColor(surfaceHighHex, BedrockColors.LightSurfaceHigh),
-        onSurfaceVariant = parseHexColor(mutedTextHex, BedrockColors.LightTextMuted),
-        outline = parseHexColor(outlineHex, BedrockColors.LightOutline),
-        outlineVariant = parseHexColor(outlineHex, BedrockColors.LightOutline).copy(alpha = 0.6f),
-        error = BedrockColors.Danger
+        secondaryContainer = CornTokens.NeutralLightSurfaceHigh,
+        onSecondaryContainer = parseHexColor(textHex, CornTokens.NeutralLightText),
+        background = parseHexColor(bgHex, CornTokens.NeutralLightBg),
+        onBackground = parseHexColor(textHex, CornTokens.NeutralLightText),
+        surface = parseHexColor(surfaceHex, CornTokens.NeutralLightSurface),
+        onSurface = parseHexColor(textHex, CornTokens.NeutralLightText),
+        surfaceVariant = parseHexColor(surfaceHighHex, CornTokens.NeutralLightSurfaceHigh),
+        onSurfaceVariant = parseHexColor(mutedTextHex, CornTokens.NeutralLightMuted),
+        outline = parseHexColor(outlineHex, CornTokens.NeutralLightOutline),
+        outlineVariant = CornTokens.NeutralLightOutline,
+        error = CornTokens.StatusError
     )
 }
 
@@ -259,12 +265,12 @@ fun BedrockCraftTheme(
         AppThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
     val shapes = if (customTheme != null) {
-        val r = customTheme.cornerRadiusDp.coerceIn(2, 12)
+        val r = customTheme.cornerRadiusDp.coerceIn(4, 10)
         Shapes(
-            small = RoundedCornerShape((r - 2).coerceAtLeast(2).dp),
-            medium = RoundedCornerShape(r.dp),
-            large = RoundedCornerShape((r + 2).coerceAtMost(12).dp),
-            extraLarge = RoundedCornerShape((r + 4).coerceAtMost(14).dp)
+            small = RoundedCornerShape((r - 2).coerceAtLeast(4).dp),
+            medium = RoundedCornerShape(r.coerceAtMost(8).dp),
+            large = RoundedCornerShape(r.dp),
+            extraLarge = RoundedCornerShape(r.dp)
         )
     } else BedrockShapes
 

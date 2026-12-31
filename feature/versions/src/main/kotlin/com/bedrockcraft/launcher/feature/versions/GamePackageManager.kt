@@ -29,11 +29,15 @@ class GamePackageManager(
     private val storage: InstanceStorageManager,
     val instance: GameInstance
 ) {
-    val nativeLibDir: File = storage.runtimeNativeLibDir(instance.id)
     val apkFiles: List<File> = buildList {
         val base = File(instance.baseApkPath)
         if (base.exists()) add(base)
         instance.splitApkPaths.map { File(it) }.filter { it.exists() }.sortedBy { it.name }.forEach { add(it) }
+    }
+
+    val nativeLibDir: File by lazy {
+        val abi = resolveTargetAbi() ?: resolveAvailableAbis().firstOrNull() ?: storage.defaultProcessAbi()
+        storage.runtimeNativeLibDir(instance.id, abi)
     }
 
     lateinit var customAssets: AssetManager

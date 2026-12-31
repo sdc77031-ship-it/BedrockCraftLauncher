@@ -37,11 +37,11 @@
       "targetRoute": "forge"
     },
     {
-      "id": "w_corn_voice",
-      "title": "Voice Chat",
-      "body": "Открыть голосовые комнаты и управление микрофоном.",
-      "accentHex": "#57A640",
-      "targetRoute": "voice"
+      "id": "w_corn_appearance",
+      "title": "Темы и фоны",
+      "body": "Настройка палитры, скруглений, изображений и видеофонов лаунчера.",
+      "accentHex": "#4E9A68",
+      "targetRoute": "appearance"
     }
   ],
   "quickMenuActions": [
@@ -56,9 +56,9 @@
       "action": "toggle_timer"
     },
     {
-      "id": "qa_corn_mute",
-      "label": "Toggle Mic",
-      "action": "toggle_mute"
+      "id": "qa_corn_hud",
+      "label": "Toggle HUD",
+      "action": "toggle_hud"
     }
   ]
 }

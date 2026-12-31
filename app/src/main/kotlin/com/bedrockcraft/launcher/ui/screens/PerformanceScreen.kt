@@ -1,8 +1,9 @@
 package com.bedrockcraft.launcher.ui.screens
 
 import android.view.Choreographer
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -29,9 +30,6 @@ import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -63,7 +61,11 @@ import com.bedrockcraft.launcher.MainViewModel
 import com.bedrockcraft.launcher.R
 import com.bedrockcraft.launcher.core.model.PerformanceProfile
 import com.bedrockcraft.launcher.core.model.RendererMode
+import com.bedrockcraft.launcher.ui.components.ClientButton
+import com.bedrockcraft.launcher.ui.components.ClientButtonStyle
 import com.bedrockcraft.launcher.ui.theme.BedrockColors
+import com.bedrockcraft.launcher.ui.theme.CornRadii
+import com.bedrockcraft.launcher.ui.theme.CornTokens
 import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -158,13 +160,15 @@ fun PerformanceScreen(
 
         // Live Monitor Card
         item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(4.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(CornRadii.container))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(CornTokens.BorderWidth, MaterialTheme.colorScheme.outline, RoundedCornerShape(CornRadii.container))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -265,19 +269,20 @@ fun PerformanceScreen(
                             )
                         }
                     }
-                }
             }
         }
 
-        // Graphics & Launch Options Card
+        // Graphics & Launch Options Panel
         item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(4.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(CornRadii.container))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(CornTokens.BorderWidth, MaterialTheme.colorScheme.outline, RoundedCornerShape(CornRadii.container))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Rounded.Memory, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Text(
@@ -344,13 +349,38 @@ fun PerformanceScreen(
                     )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         RendererMode.entries.forEach { mode ->
-                            FilterChip(
-                                selected = rendererMode == mode,
+                            val lbl = when (mode) {
+                                RendererMode.AUTO -> stringResource(R.string.renderer_auto)
+                                RendererMode.OPENGL_ES_POTATO -> stringResource(R.string.renderer_opengl_potato)
+                                RendererMode.OPENGL_ES_SIMPLE -> stringResource(R.string.renderer_opengl_simple)
+                                RendererMode.OPENGL_ES -> stringResource(R.string.renderer_opengl)
+                                RendererMode.VULKAN_SIMPLE -> stringResource(R.string.renderer_vulkan_simple)
+                                RendererMode.VULKAN -> stringResource(R.string.renderer_vulkan)
+                                RendererMode.VIBRANT_VISUALS -> stringResource(R.string.renderer_vibrant)
+                                RendererMode.RAY_TRACED -> stringResource(R.string.renderer_ray_traced)
+                            }
+                            ClientButton(
+                                text = lbl,
+                                style = if (rendererMode == mode) ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY,
                                 onClick = { rendererMode = mode },
-                                label = { Text(mode.name.replace('_', ' '), style = MaterialTheme.typography.labelSmall) }
+                                heightDp = 30
                             )
                         }
                     }
+                    Text(
+                        when (rendererMode) {
+                            RendererMode.AUTO -> stringResource(R.string.renderer_desc_auto)
+                            RendererMode.OPENGL_ES_POTATO -> stringResource(R.string.renderer_desc_opengl_potato)
+                            RendererMode.OPENGL_ES_SIMPLE -> stringResource(R.string.renderer_desc_opengl_simple)
+                            RendererMode.OPENGL_ES -> stringResource(R.string.renderer_desc_opengl)
+                            RendererMode.VULKAN_SIMPLE -> stringResource(R.string.renderer_desc_vulkan_simple)
+                            RendererMode.VULKAN -> stringResource(R.string.renderer_desc_vulkan)
+                            RendererMode.VIBRANT_VISUALS -> stringResource(R.string.renderer_desc_vibrant)
+                            RendererMode.RAY_TRACED -> stringResource(R.string.renderer_desc_ray_traced)
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         Button(
@@ -398,7 +428,6 @@ fun PerformanceScreen(
                             Text(stringResource(R.string.save))
                         }
                     }
-                }
             }
         }
 
@@ -407,21 +436,20 @@ fun PerformanceScreen(
             Text(
                 stringResource(R.string.perf_profiles_title),
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.SemiBold
             )
         }
         items(profiles, key = { it.id }) { p ->
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(4.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(CornRadii.control))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(CornTokens.BorderWidth, MaterialTheme.colorScheme.outline, RoundedCornerShape(CornRadii.control))
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(
-                    modifier = Modifier.padding(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(p.name, fontWeight = FontWeight.Bold)
@@ -432,7 +460,7 @@ fun PerformanceScreen(
                             }
                         }
                         Text(
-                            "${p.renderDistanceChunks} ch • ${p.maxFramerate} FPS • ${p.rendererMode.name} • VSync=${if (p.vsyncEnabled) "ON" else "OFF"}",
+                            "${p.renderDistanceChunks} ch • ${p.maxFramerate} FPS • ${p.rendererMode.name.replace('_', ' ')} • VSync=${if (p.vsyncEnabled) "ON" else "OFF"} • MSAA=${if (p.msaaSamples <= 1) "OFF" else "${p.msaaSamples}x"} • Clouds=${if (p.renderClouds) "ON" else "OFF"}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -442,7 +470,9 @@ fun PerformanceScreen(
                             Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.delete), tint = BedrockColors.Danger)
                         }
                     }
-                    OutlinedButton(
+                    ClientButton(
+                        text = stringResource(R.string.apply_action),
+                        style = ClientButtonStyle.SECONDARY,
                         onClick = {
                             renderDistance = p.renderDistanceChunks
                             maxFps = p.maxFramerate
@@ -451,11 +481,8 @@ fun PerformanceScreen(
                             rendererMode = p.rendererMode
                             vm.applyPerfProfile(p, activeInstance)
                         },
-                        shape = RoundedCornerShape(4.dp)
-                    ) {
-                        Text(stringResource(R.string.apply_action))
-                    }
-                }
+                        heightDp = 32
+                    )
             }
         }
         item { Spacer(Modifier.height(16.dp)) }
@@ -477,6 +504,7 @@ fun PerformanceScreen(
             },
             confirmButton = {
                 Button(onClick = {
+                    val curOpts = activeInstance?.let { vm.loadInstanceOptions(it.id) }
                     vm.savePerfProfile(
                         PerformanceProfile(
                             id = "",
@@ -488,7 +516,18 @@ fun PerformanceScreen(
                             vsyncEnabled = vsync,
                             lowMemoryMode = settings.lowMemoryMode,
                             animationsEnabled = settings.animationsEnabled,
-                            rendererMode = rendererMode
+                            rendererMode = rendererMode,
+                            fancyGraphics = curOpts?.fancyGraphics ?: true,
+                            smoothLighting = curOpts?.smoothLighting ?: true,
+                            renderClouds = curOpts?.renderClouds ?: true,
+                            fancySkies = curOpts?.fancySkies ?: true,
+                            bubbleParticles = curOpts?.bubbleParticles ?: false,
+                            msaaSamples = curOpts?.msaaSamples ?: 1,
+                            texelAa = curOpts?.texelAa ?: false,
+                            upscaling = curOpts?.upscaling ?: false,
+                            asyncTextureLoads = curOpts?.asyncTextureLoads ?: true,
+                            maxDequeuedTexturesPerFrame = curOpts?.maxDequeuedTexturesPerFrame ?: 16,
+                            screenAnimations = curOpts?.screenAnimations ?: true
                         )
                     )
                     showSaveDialog = false

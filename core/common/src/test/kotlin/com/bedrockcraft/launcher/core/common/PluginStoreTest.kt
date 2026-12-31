@@ -96,4 +96,32 @@ class PluginStoreTest {
         assertNotNull(clean.themeTokens)
         assertFalse(clean.themeTokens!!.primaryHex == "not-a-color")
     }
+
+    @Test
+    fun acceptsNewCustomizationRoutesAndActionsAndFiltersRemovedVoiceHooks() {
+        val json = """
+            {
+              "id": "corn.custom.hooks",
+              "name": "Custom Hooks",
+              "version": "1.0.0",
+              "apiVersion": 1,
+              "type": "WIDGET",
+              "permissions": ["HOME_WIDGET", "QUICK_MENU"],
+              "extraWidgets": [
+                { "id": "w1", "title": "Theme", "body": "Open appearance", "targetRoute": "appearance" },
+                { "id": "w2", "title": "Old", "body": "Legacy", "targetRoute": "voice" }
+              ],
+              "quickMenuActions": [
+                { "id": "a1", "label": "HUD", "action": "toggle_hud" },
+                { "id": "a2", "label": "Perf", "action": "open_performance" },
+                { "id": "a3", "label": "Mute", "action": "toggle_mute" }
+              ]
+            }
+        """.trimIndent()
+        val parsed = Gson().fromJson(json, PluginManifest::class.java)
+        val valid = PluginStore.validateManifest(parsed).getOrThrow()
+        assertEquals("appearance", valid.extraWidgets[0].targetRoute)
+        assertEquals(null, valid.extraWidgets[1].targetRoute)
+        assertEquals(listOf("toggle_hud", "open_performance"), valid.quickMenuActions.map { it.action })
+    }
 }

@@ -69,4 +69,89 @@ class InstanceOptionsManagerTest {
             tmp.delete()
         }
     }
+
+    @Test
+    fun roundTripsWeakDeviceGraphicsOptions() {
+        val tmp = File.createTempFile("bcl_low_opts_", ".txt")
+        try {
+            val low = InstanceOptions(
+                renderDistanceChunks = 4,
+                maxFramerate = 30,
+                fancyGraphics = false,
+                smoothLighting = false,
+                multithreadedRendering = true,
+                renderClouds = false,
+                fancySkies = false,
+                bubbleParticles = false,
+                msaaSamples = 1,
+                texelAa = false,
+                upscaling = true,
+                asyncTextureLoads = true,
+                maxDequeuedTexturesPerFrame = 4,
+                screenAnimations = false
+            )
+            InstanceOptionsManager.writeOptionsToFile(tmp, low)
+            val raw = InstanceOptionsManager.parse(tmp)
+            assertEquals("0", raw["gfx_toggleclouds"])
+            assertEquals("0", raw["gfx_fancyskies"])
+            assertEquals("0", raw["gfx_bubble_particles"])
+            assertEquals("1", raw["gfx_msaa"])
+            assertEquals("0", raw["gfx_texel_aa_2"])
+            assertEquals("1", raw["gfx_upscaling"])
+            assertEquals("1", raw["gfx_async_texture_loads"])
+            assertEquals("4", raw["gfx_max_dequed_textures_per_frame"])
+            assertEquals("0", raw["screen_animations"])
+            assertEquals("1", raw["gfx_multithreaded_renderer"])
+            assertEquals("1", raw["gfx_multithreaded_rendering"])
+
+            val loaded = InstanceOptionsManager.readOptionsFromFile(tmp)
+            assertEquals(false, loaded.renderClouds)
+            assertEquals(false, loaded.fancySkies)
+            assertEquals(false, loaded.bubbleParticles)
+            assertEquals(1, loaded.msaaSamples)
+            assertEquals(false, loaded.texelAa)
+            assertEquals(true, loaded.upscaling)
+            assertEquals(true, loaded.asyncTextureLoads)
+            assertEquals(4, loaded.maxDequeuedTexturesPerFrame)
+            assertEquals(false, loaded.screenAnimations)
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    @Test
+    fun appliesAllRendererModesWithoutClobberingRenderDistance() {
+        val map = linkedMapOf("gfx_viewdistance" to "96", "gfx_max_framerate" to "60", "gfx_raytracing" to "1")
+        InstanceOptionsManager.applyRendererModeToMap(map, com.bedrockcraft.launcher.core.model.RendererMode.OPENGL_ES_POTATO)
+        assertEquals("0", map["graphics_api"])
+        assertEquals("0", map["graphics_mode"])
+        assertEquals("0", map["gfx_raytracing"])
+        assertEquals("0", map["gfx_toggleclouds"])
+        assertEquals("1", map["gfx_upscaling"])
+        assertEquals("4", map["gfx_max_dequed_textures_per_frame"])
+        assertEquals("96", map["gfx_viewdistance"])
+        assertEquals("60", map["gfx_max_framerate"])
+
+        InstanceOptionsManager.applyRendererModeToMap(map, com.bedrockcraft.launcher.core.model.RendererMode.OPENGL_ES_SIMPLE)
+        assertEquals("0", map["graphics_api"])
+        assertEquals("0", map["graphics_mode"])
+
+        InstanceOptionsManager.applyRendererModeToMap(map, com.bedrockcraft.launcher.core.model.RendererMode.VULKAN_SIMPLE)
+        assertEquals("1", map["graphics_api"])
+        assertEquals("0", map["graphics_mode"])
+        assertEquals("1", map["gfx_msaa"])
+
+        InstanceOptionsManager.applyRendererModeToMap(map, com.bedrockcraft.launcher.core.model.RendererMode.RAY_TRACED)
+        assertEquals("3", map["graphics_mode"])
+        assertEquals("1", map["gfx_raytracing"])
+
+        InstanceOptionsManager.applyRendererModeToMap(map, com.bedrockcraft.launcher.core.model.RendererMode.VULKAN)
+        assertEquals("1", map["graphics_api"])
+        assertEquals("1", map["graphics_mode"])
+        assertEquals("0", map["gfx_raytracing"])
+
+        InstanceOptionsManager.applyRendererModeToMap(map, com.bedrockcraft.launcher.core.model.RendererMode.VIBRANT_VISUALS)
+        assertEquals("2", map["graphics_mode"])
+        assertEquals("0", map["gfx_raytracing"])
+    }
 }

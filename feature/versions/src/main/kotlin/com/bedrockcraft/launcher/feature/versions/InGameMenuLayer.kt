@@ -96,12 +96,6 @@ class InGameMenuLayer(
         private const val DRAG_THRESHOLD_DP = 10f
         private const val TAP_MAX_MS = 350L
 
-        private const val VOICE_SERVICE_CLASS = "com.bedrockcraft.launcher.feature.voice.VoiceForegroundService"
-        private const val VOICE_ACTION_TOGGLE_MUTE = "com.bedrockcraft.voice.TOGGLE_MUTE"
-        private const val VOICE_ACTION_TOGGLE_OVERLAY = "com.bedrockcraft.voice.TOGGLE_OVERLAY"
-        private const val VOICE_ACTION_STOP = "com.bedrockcraft.voice.STOP"
-        private const val VOICE_EXTRA_SHOW_OVERLAY = "show_overlay"
-
         private const val AUTHOR_HANDLE = "SeamedCorn17140"
         private const val AUTHOR_TG_NAME = "Рюсэй Канэко"
         private const val AUTHOR_TG_USERNAME = "@SeamedCorn17140"
@@ -111,25 +105,25 @@ class InGameMenuLayer(
 
         // Flat dark neutral palette (zero neon, zero glow, single restrained accent #D49B35)
         private const val COLOR_BACKDROP = 0x5A000000.toInt()
-        private const val COLOR_PANEL_BG = 0xF517191C.toInt()
-        private const val COLOR_HEADER_BG = 0xFF0F1012.toInt()
-        private const val COLOR_SIDEBAR_BG = 0xFF0F1012.toInt()
-        private const val COLOR_SURFACE_BTN = 0xFF202328.toInt()
-        private const val COLOR_SURFACE_ACTIVE = 0xFF202328.toInt()
-        private const val COLOR_DIVIDER = 0xFF24272D.toInt()
+        private const val COLOR_PANEL_BG = 0xF716181B.toInt()
+        private const val COLOR_HEADER_BG = 0xFF0E0F11.toInt()
+        private const val COLOR_SIDEBAR_BG = 0xFF0E0F11.toInt()
+        private const val COLOR_SURFACE_BTN = 0xFF1F2227.toInt()
+        private const val COLOR_SURFACE_ACTIVE = 0xFF1F2227.toInt()
+        private const val COLOR_DIVIDER = 0xFF23262C.toInt()
         private const val COLOR_BORDER = 0xFF2C3037.toInt()
         private const val COLOR_BORDER_STRONG = 0xFF2C3037.toInt()
-        private const val COLOR_TEXT_MAIN = 0xFFE8EAED.toInt()
-        private const val COLOR_TEXT_SUB = 0xFF9AA0A6.toInt()
-        private const val COLOR_TEXT_DIM = 0xFF6E747E.toInt()
-        private const val COLOR_ACCENT = 0xFFD49B35.toInt()
-        private const val COLOR_ACCENT_TEXT = 0xFF12100A.toInt()
-        private const val COLOR_MC_GREEN = 0xFFD49B35.toInt()
-        private const val COLOR_MC_GREEN_LIGHT = 0xFFD49B35.toInt()
-        private const val COLOR_SUCCESS = 0xFF4FA36B.toInt()
-        private const val COLOR_AMBER = 0xFFC9923B.toInt()
-        private const val COLOR_DANGER = 0xFFC95B5B.toInt()
-        private const val COLOR_FAB_BG = 0xE617191C.toInt()
+        private const val COLOR_TEXT_MAIN = 0xFFE6E8EC.toInt()
+        private const val COLOR_TEXT_SUB = 0xFF949AA6.toInt()
+        private const val COLOR_TEXT_DIM = 0xFF606672.toInt()
+        private const val COLOR_ACCENT = 0xFFC9943A.toInt()
+        private const val COLOR_ACCENT_TEXT = 0xFF0E0F11.toInt()
+        private const val COLOR_MC_GREEN = 0xFFC9943A.toInt()
+        private const val COLOR_MC_GREEN_LIGHT = 0xFFC9943A.toInt()
+        private const val COLOR_SUCCESS = 0xFF4E9A68.toInt()
+        private const val COLOR_AMBER = 0xFFC48F3B.toInt()
+        private const val COLOR_DANGER = 0xFFC25959.toInt()
+        private const val COLOR_FAB_BG = 0xEB16181B.toInt()
     }
 
     private enum class MenuTab {
@@ -138,7 +132,6 @@ class InGameMenuLayer(
         IMAGES,
         VIDEOS,
         WIDGETS,
-        VOICE,
         SETTINGS
     }
 
@@ -163,7 +156,6 @@ class InGameMenuLayer(
         IMAGES,
         VIDEOS,
         WIDGETS,
-        VOICE,
         SETTINGS,
         CLOSE,
         BACK,
@@ -215,8 +207,6 @@ class InGameMenuLayer(
     private var selectedTab: MenuTab = MenuTab.HUD
     private var detailPage: DetailPage? = null
     private var lastUseTopTabs: Boolean? = null
-    private var voiceFeedbackText: String? = null
-    private var voiceOverlayRequested: Boolean = false
 
     private val liveFpsViews = mutableListOf<TextView>()
     private val liveCpsViews = mutableListOf<TextView>()
@@ -425,7 +415,6 @@ class InGameMenuLayer(
                 exitEditModes()
             }
             isPanelOpen = true
-            voiceFeedbackText = null
             applyPanelDimensions()
             renderPanel()
             panelBackdrop?.visibility = View.VISIBLE
@@ -841,7 +830,6 @@ class InGameMenuLayer(
         MenuTab.IMAGES -> tr("Изображения", "Images")
         MenuTab.VIDEOS -> tr("Видео", "Videos")
         MenuTab.WIDGETS -> tr("Виджеты", "Widgets")
-        MenuTab.VOICE -> "Voice Chat"
         MenuTab.SETTINGS -> tr("Настройки", "Settings")
     }
 
@@ -851,7 +839,6 @@ class InGameMenuLayer(
         MenuTab.IMAGES -> IconKind.IMAGES
         MenuTab.VIDEOS -> IconKind.VIDEOS
         MenuTab.WIDGETS -> IconKind.WIDGETS
-        MenuTab.VOICE -> IconKind.VOICE
         MenuTab.SETTINGS -> IconKind.SETTINGS
     }
 
@@ -877,16 +864,11 @@ class InGameMenuLayer(
                     performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     selectedTab = tab
                     detailPage = null
-                    voiceFeedbackText = null
                     renderPanel()
                 }
             }
-            item.addView(View(activity).apply {
-                setBackgroundColor(if (active) COLOR_MC_GREEN_LIGHT else Color.TRANSPARENT)
-                layoutParams = LinearLayout.LayoutParams(dp(3), LinearLayout.LayoutParams.MATCH_PARENT)
-            })
-            item.addView(MenuIconView(activity, tabIcon(tab), if (active) COLOR_TEXT_MAIN else COLOR_TEXT_SUB), LinearLayout.LayoutParams(dp(13), dp(13)).apply {
-                marginStart = dp(9); marginEnd = dp(8)
+            item.addView(MenuIconView(activity, tabIcon(tab), if (active) COLOR_ACCENT else COLOR_TEXT_SUB), LinearLayout.LayoutParams(dp(14), dp(14)).apply {
+                marginStart = dp(10); marginEnd = dp(8)
             })
             item.addView(TextView(activity).apply {
                 text = tabLabel(tab)
@@ -922,7 +904,6 @@ class InGameMenuLayer(
                     performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     selectedTab = tab
                     detailPage = null
-                    voiceFeedbackText = null
                     renderPanel()
                 }
             }
@@ -981,7 +962,6 @@ class InGameMenuLayer(
             MenuTab.IMAGES -> buildMediaTab(col, isVideo = false)
             MenuTab.VIDEOS -> buildMediaTab(col, isVideo = true)
             MenuTab.WIDGETS -> buildWidgetsTab(col)
-            MenuTab.VOICE -> buildVoiceTab(col)
             MenuTab.SETTINGS -> buildSettingsTab(col)
         }
     }
@@ -1023,7 +1003,46 @@ class InGameMenuLayer(
             title = tr("Открыть полный редактор", "Open full HUD editor"),
             subtitle = tr("Слои, импорт фото/видео, каталог клавиш", "Layers, gallery media & key catalog")
         ) { openLauncher() }
+
+        val pluginActions = loadEnabledPluginQuickActions()
+        if (pluginActions.isNotEmpty()) {
+            addSectionHeader(col, tr("Плагины (.cornplug)", "Plugins (.cornplug)"))
+            for ((pluginName, act) in pluginActions) {
+                addActionRow(col, title = act.label, subtitle = pluginName) {
+                    when (act.action) {
+                        "reset_cps" -> {
+                            clickTimestamps.clear(); maxCps = 0; totalClicks = 0L; updateDynamicHudTexts()
+                        }
+                        "toggle_timer" -> {
+                            val now = SystemClock.uptimeMillis()
+                            if (timerRunning) { timerElapsedBaseMs += (now - timerStartedAtMs); timerRunning = false }
+                            else { timerStartedAtMs = now; timerRunning = true }
+                            updateDynamicHudTexts()
+                        }
+                        "toggle_hud" -> {
+                            activeProfile = activeProfile.copy(showInGameHud = !activeProfile.showInGameHud)
+                            AppearanceStore.saveProfile(activity.applicationContext, activeProfile)
+                            rebuildHudWidgets()
+                        }
+                        else -> openLauncher()
+                    }
+                    renderPanel()
+                }
+            }
+        }
     }
+
+    private fun loadEnabledPluginQuickActions(): List<Pair<String, com.bedrockcraft.launcher.core.model.PluginMenuActionSpec>> = runCatching {
+        val ctx = activity.applicationContext
+        if (com.bedrockcraft.launcher.core.common.PluginStore.isSafeMode(ctx)) return emptyList()
+        com.bedrockcraft.launcher.core.common.PluginStore.loadInstalled(ctx)
+            .filter {
+                it.enabled && !it.safeModeDisabled && it.isCompatible &&
+                    it.grantedPermissions.contains(com.bedrockcraft.launcher.core.model.PluginPermission.QUICK_MENU)
+            }
+            .flatMap { p -> p.manifest.quickMenuActions.map { a -> p.manifest.name to a } }
+            .take(6)
+    }.getOrDefault(emptyList())
 
     private fun buildHudProfilesDetail(col: LinearLayout) {
         addBackHeader(col, tr("Профиль HUD", "HUD profile"))
@@ -1412,7 +1431,7 @@ class InGameMenuLayer(
         }
 
         val extras = activeProfile.hudWidgets.filter {
-            it.type in setOf(HudWidgetType.CUSTOM_TEXT, HudWidgetType.SHAPE, HudWidgetType.VOICE_INDICATOR)
+            it.type in setOf(HudWidgetType.CUSTOM_TEXT, HudWidgetType.SHAPE)
         }
         for (w in extras) {
             addRowContainer(col, onClick = {
@@ -1482,43 +1501,7 @@ class InGameMenuLayer(
         addToggleRow(col, tr("Заглушка в HUD", "HUD placeholder"), null, findWidget(type)?.enabled ?: false) { toggleOrAddWidget(type) }
     }
 
-    // --- 6. Voice Chat -------------------------------------------------------
-
-    private fun buildVoiceTab(col: LinearLayout) {
-        addSectionHeader(col, "Voice Chat")
-        val running = isVoiceServiceRunning()
-        addRowContainer(col, onClick = null) {
-            val info = LinearLayout(activity).apply {
-                orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            }
-            info.addView(rowTitleText(tr("Сервис голоса", "Voice service")))
-            info.addView(rowSubtitleText(if (running) tr("Активен в процессе лаунчера", "Running in launcher process") else tr("Выключен. Вход во вкладке Voice.", "Stopped. Join a room in Voice tab.")))
-            addView(info)
-            addView(makeStatusTag(if (running) tr("АКТИВЕН", "ACTIVE") else tr("ВЫКЛ", "OFF"), running))
-        }
-        addActionRow(col, tr("Переключить микрофон", "Toggle mute"), null, enabled = running) {
-            sendVoiceCommand(VOICE_ACTION_TOGGLE_MUTE)
-            voiceFeedbackText = tr("Команда отправлена", "Command sent")
-            renderPanel()
-        }
-        addActionRow(col, if (voiceOverlayRequested) tr("Скрыть мини-окно", "Hide voice pill") else tr("Показать мини-окно", "Show voice pill"), null, enabled = running) {
-            voiceOverlayRequested = !voiceOverlayRequested
-            sendVoiceCommand(VOICE_ACTION_TOGGLE_OVERLAY) { putExtra(VOICE_EXTRA_SHOW_OVERLAY, voiceOverlayRequested) }
-            voiceFeedbackText = if (voiceOverlayRequested) tr("Запрошен показ мини-окна", "Requested voice pill") else tr("Мини-окно скрыто", "Voice pill hidden")
-            renderPanel()
-        }
-        addActionRow(col, tr("Отключиться", "Leave voice"), null, titleColor = if (running) COLOR_DANGER else COLOR_TEXT_DIM, enabled = running) {
-            sendVoiceCommand(VOICE_ACTION_STOP)
-            voiceOverlayRequested = false
-            voiceFeedbackText = tr("Отключение отправлено", "Disconnect sent")
-            renderPanel()
-        }
-        addActionRow(col, tr("Открыть Voice в лаунчере", "Open Voice in launcher"), tr("Не закрывает игру", "Keeps Minecraft running")) { openLauncher() }
-        voiceFeedbackText?.let { addNoteRow(col, it) }
-    }
-
-    // --- 7. Settings & About -------------------------------------------------
+    // --- 6. Settings & About -------------------------------------------------
 
     private fun buildSettingsTab(col: LinearLayout) {
         addSectionHeader(col, tr("Настройки", "Settings"))
@@ -1576,7 +1559,8 @@ class InGameMenuLayer(
             buildString {
                 appendLine(tr("Название: Кукурузный Лаунчер", "Name: Кукурузный Лаунчер"))
                 appendLine(tr("Версия: $appVersionName", "Version: $appVersionName"))
-                appendLine("Minecraft: $versionLabel (ARM64)")
+                val abi = if (android.os.Process.is64Bit()) (android.os.Build.SUPPORTED_64_BIT_ABIS.firstOrNull() ?: "64-bit") else (android.os.Build.SUPPORTED_32_BIT_ABIS.firstOrNull() ?: "32-bit")
+                appendLine("Minecraft: $versionLabel ($abi)")
                 appendLine(tr("Автор лаунчера: $AUTHOR_HANDLE", "Author: $AUTHOR_HANDLE"))
                 appendLine(tr("Telegram-аккаунт: $AUTHOR_TG_NAME", "Telegram account: $AUTHOR_TG_NAME"))
                 append("Telegram: $AUTHOR_TG_USERNAME")
@@ -1590,11 +1574,10 @@ class InGameMenuLayer(
 
     private fun addSectionHeader(parent: LinearLayout, text: String) {
         parent.addView(TextView(activity).apply {
-            this.text = text.uppercase(Locale.getDefault())
-            setTextColor(COLOR_TEXT_DIM)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
-            typeface = Typeface.DEFAULT_BOLD
-            letterSpacing = 0.08f
+            this.text = text
+            setTextColor(COLOR_TEXT_SUB)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             setPadding(dp(12), dp(8), dp(12), dp(4))
             isSingleLine = true
         })
@@ -1895,31 +1878,8 @@ class InGameMenuLayer(
     }
 
     // -------------------------------------------------------------------------
-    // Cross-process Voice & Launcher actions
+    // Launcher actions
     // -------------------------------------------------------------------------
-
-    @Suppress("DEPRECATION")
-    private fun isVoiceServiceRunning(): Boolean = runCatching {
-        val am = activity.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return false
-        am.getRunningServices(64).any { it.service.className == VOICE_SERVICE_CLASS }
-    }.getOrDefault(false)
-
-    private fun sendVoiceCommand(action: String, extras: (Intent.() -> Unit)? = null) {
-        if (!isVoiceServiceRunning()) {
-            voiceFeedbackText = tr("Сервис голоса не активен", "Voice service is not running")
-            return
-        }
-        runCatching {
-            val intent = Intent(action).apply {
-                setClassName(activity.packageName, VOICE_SERVICE_CLASS)
-                extras?.invoke(this)
-            }
-            activity.applicationContext.startService(intent)
-        }.onFailure { err ->
-            Log.w(TAG, "Unable to send voice command $action", err)
-            voiceFeedbackText = tr("Ошибка отправки команды", "Failed to send command")
-        }
-    }
 
     private fun openLauncher() {
         runCatching {
@@ -2796,12 +2756,6 @@ class InGameMenuLayer(
                     canvas.drawCircle(cx, cy, r, paint)
                     canvas.drawLine(cx, cy, cx + r * 0.45f, cy - r * 0.35f, paint)
                     canvas.drawLine(cx - r * 0.35f, p, cx + r * 0.35f, p, paint)
-                }
-                IconKind.VOICE -> {
-                    val cx = w / 2f
-                    rect.set(cx - w * 0.17f, p, cx + w * 0.17f, h * 0.56f); canvas.drawRoundRect(rect, w * 0.17f, w * 0.17f, paint)
-                    rect.set(cx - w * 0.32f, h * 0.28f, cx + w * 0.32f, h * 0.72f); canvas.drawArc(rect, 0f, 180f, false, paint)
-                    canvas.drawLine(cx, h * 0.72f, cx, h - p, paint)
                 }
                 IconKind.SETTINGS -> {
                     canvas.drawLine(p, h * 0.28f, w - p, h * 0.28f, paint)

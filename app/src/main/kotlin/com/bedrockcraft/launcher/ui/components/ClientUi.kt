@@ -42,7 +42,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.bedrockcraft.launcher.ui.theme.BedrockColors
+import com.bedrockcraft.launcher.ui.theme.CornRadii
+import com.bedrockcraft.launcher.ui.theme.CornSpacing
+import com.bedrockcraft.launcher.ui.theme.CornTokens
 
 enum class ClientButtonStyle {
     PRIMARY,
@@ -51,11 +53,11 @@ enum class ClientButtonStyle {
     DANGER
 }
 
-val ClientShape = RoundedCornerShape(8.dp)
-val ClientCardShape = RoundedCornerShape(10.dp)
+val ClientShape = RoundedCornerShape(CornRadii.control)
+val ClientCardShape = RoundedCornerShape(CornRadii.container)
 
 /**
- * Slim uppercase section divider bar (flat dark style, zero elevation).
+ * Slim left-aligned section header with 1dp divider (no caps, no wide tracking).
  */
 @Composable
 fun ClientSectionHeader(
@@ -66,30 +68,30 @@ fun ClientSectionHeader(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(30.dp)
-            .padding(horizontal = 12.dp),
+            .height(32.dp)
+            .padding(horizontal = CornSpacing.md),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Text(
-            text = title.uppercase(),
-            fontSize = 10.sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 0.7.sp,
+            text = title,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
         if (trailing != null) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CornSpacing.xs)) {
                 trailing()
             }
         }
     }
-    HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+    HorizontalDivider(thickness = CornTokens.BorderWidth, color = MaterialTheme.colorScheme.outlineVariant)
 }
 
 /**
- * Compact flat rectangular button with crisp pressed & disabled states.
+ * Compact flat rectangular button using theme tokens only (zero alpha fills, zero elevation).
  */
 @Composable
 fun ClientButton(
@@ -99,28 +101,28 @@ fun ClientButton(
     icon: ImageVector? = null,
     style: ClientButtonStyle = ClientButtonStyle.SECONDARY,
     enabled: Boolean = true,
-    heightDp: Int = 32
+    heightDp: Int = 34
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
 
     val bg = when (style) {
-        ClientButtonStyle.PRIMARY -> if (pressed) Color(0xFFB88328) else MaterialTheme.colorScheme.primary
-        ClientButtonStyle.SECONDARY -> if (pressed) Color(0xFF282C33) else MaterialTheme.colorScheme.surfaceVariant
+        ClientButtonStyle.PRIMARY -> if (pressed) CornTokens.AmberPressed else MaterialTheme.colorScheme.primary
+        ClientButtonStyle.SECONDARY -> if (pressed) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.surfaceVariant
         ClientButtonStyle.GHOST -> if (pressed) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent
-        ClientButtonStyle.DANGER -> if (pressed) Color(0xFF9F4545) else BedrockColors.Danger.copy(alpha = 0.16f)
+        ClientButtonStyle.DANGER -> if (pressed) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent
     }
     val fg = when (style) {
-        ClientButtonStyle.PRIMARY -> Color(0xFF12100A)
+        ClientButtonStyle.PRIMARY -> MaterialTheme.colorScheme.onPrimary
         ClientButtonStyle.SECONDARY -> MaterialTheme.colorScheme.onSurface
         ClientButtonStyle.GHOST -> MaterialTheme.colorScheme.onSurfaceVariant
-        ClientButtonStyle.DANGER -> BedrockColors.Danger
+        ClientButtonStyle.DANGER -> CornTokens.StatusError
     }
     val border = when (style) {
         ClientButtonStyle.PRIMARY -> null
-        ClientButtonStyle.SECONDARY -> BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        ClientButtonStyle.SECONDARY -> BorderStroke(CornTokens.BorderWidth, MaterialTheme.colorScheme.outline)
         ClientButtonStyle.GHOST -> null
-        ClientButtonStyle.DANGER -> BorderStroke(1.dp, BedrockColors.Danger.copy(alpha = 0.55f))
+        ClientButtonStyle.DANGER -> BorderStroke(CornTokens.BorderWidth, CornTokens.StatusError)
     }
 
     Row(
@@ -131,17 +133,17 @@ fun ClientButton(
             .background(bg)
             .then(if (border != null) Modifier.border(border, ClientShape) else Modifier)
             .clickable(enabled = enabled, interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = CornSpacing.md),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(14.dp))
-            Spacer(Modifier.width(5.dp))
+            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(CornSpacing.xs))
         }
         Text(
             text = text,
-            fontSize = 11.5.sp,
+            fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
             color = fg,
             maxLines = 1,
@@ -151,7 +153,7 @@ fun ClientButton(
 }
 
 /**
- * Compact square icon button (28x28 or 30x30) with subtle pressed state.
+ * Compact square icon button without colored alpha backdrop squares.
  */
 @Composable
 fun ClientIconButton(
@@ -161,15 +163,11 @@ fun ClientIconButton(
     modifier: Modifier = Modifier,
     tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     selected: Boolean = false,
-    sizeDp: Int = 30
+    sizeDp: Int = 32
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val bg = when {
-        selected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-        pressed -> MaterialTheme.colorScheme.surfaceVariant
-        else -> Color.Transparent
-    }
+    val bg = if (selected || pressed) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent
     val iconTint = if (selected) MaterialTheme.colorScheme.primary else tint
 
     Box(
@@ -180,12 +178,12 @@ fun ClientIconButton(
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, contentDescription = contentDescription, tint = iconTint, modifier = Modifier.size(16.dp))
+        Icon(icon, contentDescription = contentDescription, tint = iconTint, modifier = Modifier.size(18.dp))
     }
 }
 
 /**
- * Flat compact underline tab item (replaces puffy Material FilterChips).
+ * Flat compact underline tab item.
  */
 @Composable
 fun ClientTabItem(
@@ -196,22 +194,23 @@ fun ClientTabItem(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val bg = if (pressed) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f) else Color.Transparent
+    val bg = if (pressed) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent
 
     Box(
         modifier = modifier
-            .height(30.dp)
+            .height(36.dp)
             .background(bg)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = CornSpacing.md),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
-            fontSize = 11.5.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
             color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
         if (selected) {
             Box(
@@ -226,7 +225,7 @@ fun ClientTabItem(
 }
 
 /**
- * Flat crisp micro-tag for versions, categories, or status.
+ * Flat crisp micro-tag using solid surface tokens (zero alpha tints).
  */
 @Composable
 fun ClientTag(
@@ -236,24 +235,25 @@ fun ClientTag(
 ) {
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(color.copy(alpha = 0.12f))
-            .border(1.dp, color.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
-            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .clip(RoundedCornerShape(CornRadii.badge))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .border(CornTokens.BorderWidth, MaterialTheme.colorScheme.outline, RoundedCornerShape(CornRadii.badge))
+            .padding(horizontal = CornSpacing.sm, vertical = 2.dp)
     ) {
         Text(
             text = text,
-            fontSize = 9.5.sp,
-            lineHeight = 12.sp,
+            fontSize = 11.sp,
+            lineHeight = 14.sp,
             fontWeight = FontWeight.Medium,
             color = color,
-            maxLines = 1
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
 
 /**
- * Compact 32dp search bar (BasicTextField — avoids giant 56dp Material OutlinedTextField).
+ * Compact 36dp flat search field using surfaceVariant + 1dp outline border.
  */
 @Composable
 fun ClientSearchField(
@@ -265,27 +265,28 @@ fun ClientSearchField(
 ) {
     Row(
         modifier = modifier
-            .height(32.dp)
+            .height(36.dp)
             .clip(ClientShape)
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f))
-            .border(0.75.dp, MaterialTheme.colorScheme.outline, ClientShape)
-            .padding(horizontal = 8.dp),
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .border(CornTokens.BorderWidth, MaterialTheme.colorScheme.outline, ClientShape)
+            .padding(horizontal = CornSpacing.sm),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             Icons.Rounded.Search,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(15.dp)
+            modifier = Modifier.size(18.dp)
         )
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(CornSpacing.sm))
         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             if (value.isEmpty()) {
                 Text(
                     placeholder,
-                    fontSize = 12.sp,
+                    fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             BasicTextField(
@@ -293,7 +294,7 @@ fun ClientSearchField(
                 onValueChange = onValueChange,
                 singleLine = true,
                 textStyle = TextStyle(
-                    fontSize = 12.sp,
+                    fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurface
                 ),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
@@ -308,7 +309,7 @@ fun ClientSearchField(
                 contentDescription = "Clear",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
-                    .size(14.dp)
+                    .size(18.dp)
                     .clickable { onValueChange("") }
             )
         }

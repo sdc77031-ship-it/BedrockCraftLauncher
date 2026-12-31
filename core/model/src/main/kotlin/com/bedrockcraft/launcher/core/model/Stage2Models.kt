@@ -21,7 +21,18 @@ data class PerformanceProfile(
     val vsyncEnabled: Boolean = true,
     val lowMemoryMode: Boolean = false,
     val animationsEnabled: Boolean = true,
-    val rendererMode: RendererMode = RendererMode.AUTO
+    val rendererMode: RendererMode = RendererMode.AUTO,
+    val fancyGraphics: Boolean = true,
+    val smoothLighting: Boolean = true,
+    val renderClouds: Boolean = true,
+    val fancySkies: Boolean = true,
+    val bubbleParticles: Boolean = false,
+    val msaaSamples: Int = 1,
+    val texelAa: Boolean = false,
+    val upscaling: Boolean = false,
+    val asyncTextureLoads: Boolean = true,
+    val maxDequeuedTexturesPerFrame: Int = 16,
+    val screenAnimations: Boolean = true
 )
 
 data class SystemMetricsSnapshot(

@@ -19,6 +19,5 @@ dependencies {
     api(project(":core:common"))
     api(project(":core:database"))
     api(project(":core:network"))
-    api(project(":feature:voice"))
     implementation(libs.kotlinx.coroutines.android)
 }

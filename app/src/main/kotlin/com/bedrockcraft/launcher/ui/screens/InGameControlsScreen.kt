@@ -41,9 +41,7 @@ import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -83,7 +81,10 @@ import com.bedrockcraft.launcher.core.model.CustomButtonAction
 import com.bedrockcraft.launcher.core.model.CustomButtonConfig
 import com.bedrockcraft.launcher.core.model.HudElementConfig
 import com.bedrockcraft.launcher.core.model.HudElementType
-import com.bedrockcraft.launcher.ui.theme.BedrockColors
+import com.bedrockcraft.launcher.ui.components.ClientButton
+import com.bedrockcraft.launcher.ui.components.ClientButtonStyle
+import com.bedrockcraft.launcher.ui.theme.CornRadii
+import com.bedrockcraft.launcher.ui.theme.CornTokens
 import kotlinx.coroutines.delay
 import java.util.UUID
 import kotlin.math.roundToInt
@@ -154,27 +155,31 @@ fun InGameControlsScreen(
         }
 
         // Start / Stop Overlay Banner
-        Card(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            shape = RoundedCornerShape(10.dp),
-            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            border = BorderStroke(1.dp, if (overlayRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
+        val bannerShape = RoundedCornerShape(CornRadii.container)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .clip(bannerShape)
+                .background(MaterialTheme.colorScheme.surface)
+                .border(
+                    CornTokens.BorderWidth,
+                    if (overlayRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                    bannerShape
+                )
+                .padding(12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        if (overlayRunning) "HUD / Voice Overlay Active" else "Floating HUD / Voice Overlay",
+                        if (overlayRunning) "HUD Overlay Active" else "Floating HUD Overlay",
                         style = MaterialTheme.typography.titleSmall,
                         color = if (overlayRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        if (perms.overlayGranted) "SYSTEM_ALERT_WINDOW only: HUD/Voice/CPS. Cannot inject keys into Minecraft — use Virtual Keys inside the game window."
-                        else "Overlay permission required for floating HUD/Voice. Real game buttons run inside MinecraftHostActivity without this permission.",
+                        if (perms.overlayGranted) "SYSTEM_ALERT_WINDOW only: HUD/CPS. Cannot inject keys into Minecraft — use Virtual Keys inside the game window."
+                        else "Overlay permission required for floating HUD. Real game buttons run inside MinecraftHostActivity without this permission.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -191,7 +196,7 @@ fun InGameControlsScreen(
                 } else if (overlayRunning) {
                     Button(
                         onClick = { vm.stopInGameOverlay() },
-                        colors = ButtonDefaults.buttonColors(containerColor = BedrockColors.Danger)
+                        colors = ButtonDefaults.buttonColors(containerColor = CornTokens.StatusError)
                     ) {
                         Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
@@ -204,7 +209,6 @@ fun InGameControlsScreen(
                         Text("Start")
                     }
                 }
-            }
         }
 
         // Profile switcher strip
@@ -214,15 +218,16 @@ fun InGameControlsScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             profiles.forEach { prof ->
-                FilterChip(
-                    selected = prof.id == activeProfile.id,
+                ClientButton(
+                    text = prof.name,
+                    style = if (prof.id == activeProfile.id) ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY,
                     onClick = { vm.selectControlProfile(prof.id) },
-                    label = { Text(prof.name) }
+                    heightDp = 30
                 )
             }
             OutlinedButton(
                 onClick = { showNewProfileDialog = true },
-                shape = RoundedCornerShape(4.dp),
+                shape = RoundedCornerShape(CornRadii.control),
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
             ) {
                 Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -286,11 +291,12 @@ fun InGameControlsScreen(
                     OutlinedTextField(value = label, onValueChange = { label = it.take(12) }, label = { Text("Label") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     Text("Action (real launcher/overlay capability)", style = MaterialTheme.typography.labelMedium)
                     Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        CustomButtonAction.entries.filter { it != CustomButtonAction.TOGGLE_MENU }.forEach { act ->
-                            FilterChip(
-                                selected = action == act,
+                        CustomButtonAction.entries.filter { it !in setOf(CustomButtonAction.TOGGLE_MENU, CustomButtonAction.PTT_HOLD, CustomButtonAction.MUTE_VOICE, CustomButtonAction.TOGGLE_VOICE_OVERLAY) }.forEach { act ->
+                            ClientButton(
+                                text = act.name.replace('_', ' '),
+                                style = if (action == act) ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY,
                                 onClick = { action = act },
-                                label = { Text(act.name.replace('_', ' ')) }
+                                heightDp = 28
                             )
                         }
                     }
@@ -361,8 +367,8 @@ private fun LayoutCanvasTab(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(260.dp)
-                .background(Color(0xFF0A0D10), RoundedCornerShape(4.dp))
-                .border(1.5.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(4.dp))
+                .background(CornTokens.NeutralDarkBg, RoundedCornerShape(CornRadii.control))
+                .border(1.5.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(CornRadii.control))
         ) {
             val wPx = with(density) { maxWidth.toPx() }
             val hPx = with(density) { maxHeight.toPx() }
@@ -381,7 +387,7 @@ private fun LayoutCanvasTab(
                 Surface(
                     shape = RoundedCornerShape(6.dp),
                     color = Color(0xBF101214),
-                    border = BorderStroke(0.75.dp, if (editMode) BedrockColors.TealGlow else Color(0xFF2C323B)),
+                    border = BorderStroke(0.75.dp, if (editMode) CornTokens.Amber else CornTokens.NeutralDarkOutline),
                     modifier = Modifier
                         .offset { IntOffset(xPx, yPx) }
                         .alpha(el.opacity.coerceIn(0.2f, 1f))
@@ -415,9 +421,9 @@ private fun LayoutCanvasTab(
             profile.buttons.filter { it.visible }.forEach { b ->
                 val xPx = (b.xFraction * wPx).roundToInt()
                 val yPx = (b.yFraction * hPx).roundToInt()
-                val color = runCatching { Color(android.graphics.Color.parseColor(b.colorHex)) }.getOrDefault(BedrockColors.Teal)
+                val color = runCatching { Color(android.graphics.Color.parseColor(b.colorHex)) }.getOrDefault(CornTokens.Amber)
                 Surface(
-                    shape = RoundedCornerShape(4.dp),
+                    shape = RoundedCornerShape(CornRadii.control),
                     color = color,
                     border = if (b.showBorder) BorderStroke(0.75.dp, Color.White.copy(alpha = 0.6f)) else null,
                     modifier = Modifier
@@ -447,7 +453,7 @@ private fun LayoutCanvasTab(
             }
         }
         Text(
-            "Note: Custom buttons trigger genuine Android/launcher actions (In-Game Menu, Push-to-Talk, Mute, Reset CPS, Timer, Ping). No illegal touch injection or hidden APIs are used.",
+            "Note: Custom buttons trigger genuine Android/launcher actions (In-Game Menu, Reset CPS, Timer, Ping). No illegal touch injection or hidden APIs are used.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -472,12 +478,16 @@ private fun ButtonsListTab(
             }
         }
         items(profile.buttons, key = { it.id }) { b ->
-            Card(
-                shape = MaterialTheme.shapes.medium,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+            val itemShape = RoundedCornerShape(CornRadii.container)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(itemShape)
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(CornTokens.BorderWidth, MaterialTheme.colorScheme.outline, itemShape)
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(b.label, style = MaterialTheme.typography.titleSmall)
@@ -490,7 +500,7 @@ private fun ButtonsListTab(
                             IconButton(onClick = {
                                 onUpdateProfile(profile.copy(buttons = profile.buttons.filterNot { it.id == b.id }))
                             }) {
-                                Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = BedrockColors.Danger)
+                                Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = CornTokens.StatusError)
                             }
                         }
                     }
@@ -502,7 +512,6 @@ private fun ButtonsListTab(
                         },
                         valueRange = 0.2f..1f
                     )
-                }
             }
         }
     }
@@ -518,12 +527,16 @@ private fun HudListTab(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         items(profile.hudElements, key = { it.id }) { el ->
-            Card(
-                shape = MaterialTheme.shapes.medium,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+            val hudShape = RoundedCornerShape(CornRadii.container)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(hudShape)
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(CornTokens.BorderWidth, MaterialTheme.colorScheme.outline, hudShape)
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("${el.label} (${el.type.name})", style = MaterialTheme.typography.titleSmall)
@@ -555,7 +568,6 @@ private fun HudListTab(
                             valueRange = 0.2f..1f
                         )
                     }
-                }
             }
         }
     }
@@ -581,54 +593,64 @@ private fun CpsTesterTab(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item {
-            Card(
-                shape = RoundedCornerShape(4.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+            val cpsShape = RoundedCornerShape(CornRadii.container)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(cpsShape)
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(CornTokens.BorderWidth, MaterialTheme.colorScheme.outline, cpsShape)
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        CpsMetric("CURRENT", "$cpsCurrent")
-                        CpsMetric("MAX", "$cpsMax")
-                        CpsMetric("AVG", "%.1f".format(cpsAvg))
-                        CpsMetric("TOTAL", "$totalClicks")
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    CpsMetric("Current", "$cpsCurrent")
+                    CpsMetric("Max", "$cpsMax")
+                    CpsMetric("Avg", "%.1f".format(cpsAvg))
+                    CpsMetric("Total", "$totalClicks")
+                }
+                Button(
+                    onClick = onTap,
+                    modifier = Modifier.fillMaxWidth().height(92.dp),
+                    shape = RoundedCornerShape(CornRadii.control),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.primary
+                    ),
+                    border = BorderStroke(CornTokens.BorderWidth, MaterialTheme.colorScheme.outline)
+                ) {
+                    Icon(Icons.Rounded.TouchApp, contentDescription = null, modifier = Modifier.size(28.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Tap to measure CPS", fontWeight = FontWeight.SemiBold)
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onResetCps, modifier = Modifier.weight(1f), shape = RoundedCornerShape(CornRadii.control)) { Text("Reset CPS") }
+                    Button(onClick = onToggleTimer, modifier = Modifier.weight(1f), shape = RoundedCornerShape(CornRadii.control)) {
+                        Text(if (timerRunning) "Pause $timerText" else "Start $timerText")
                     }
-                    Button(
-                        onClick = onTap,
-                        modifier = Modifier.fillMaxWidth().height(92.dp),
-                        shape = RoundedCornerShape(4.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.primary)
-                    ) {
-                        Icon(Icons.Rounded.TouchApp, contentDescription = null, modifier = Modifier.size(28.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("TAP HERE TO MEASURE REAL CPS", fontWeight = FontWeight.Bold)
-                    }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = onResetCps, modifier = Modifier.weight(1f)) { Text("Reset CPS") }
-                        Button(onClick = onToggleTimer, modifier = Modifier.weight(1f)) {
-                            Text(if (timerRunning) "Pause $timerText" else "Start $timerText")
-                        }
-                        OutlinedButton(onClick = onResetTimer) { Text("0:00") }
-                    }
+                    OutlinedButton(onClick = onResetTimer, shape = RoundedCornerShape(CornRadii.control)) { Text("0:00") }
                 }
             }
         }
         item {
-            Card(
-                shape = RoundedCornerShape(4.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+            val cfgShape = RoundedCornerShape(CornRadii.container)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(cfgShape)
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(CornTokens.BorderWidth, MaterialTheme.colorScheme.outline, cfgShape)
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Show CPS in Overlay", style = MaterialTheme.typography.titleSmall)
-                        Switch(checked = profile.cpsEnabled, onCheckedChange = { onUpdateProfile(profile.copy(cpsEnabled = it)) })
-                    }
-                    Text("CPS Scale: ${"%.1f".format(profile.cpsScale)}x", style = MaterialTheme.typography.labelSmall)
-                    Slider(value = profile.cpsScale, onValueChange = { onUpdateProfile(profile.copy(cpsScale = it)) }, valueRange = 0.6f..2.0f)
-                    Text("CPS Opacity: ${(profile.cpsOpacity * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
-                    Slider(value = profile.cpsOpacity, onValueChange = { onUpdateProfile(profile.copy(cpsOpacity = it)) }, valueRange = 0.2f..1f)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Show CPS in Overlay", style = MaterialTheme.typography.titleSmall)
+                    Switch(checked = profile.cpsEnabled, onCheckedChange = { onUpdateProfile(profile.copy(cpsEnabled = it)) })
                 }
+                Text("CPS Scale: ${"%.1f".format(profile.cpsScale)}x", style = MaterialTheme.typography.labelSmall)
+                Slider(value = profile.cpsScale, onValueChange = { onUpdateProfile(profile.copy(cpsScale = it)) }, valueRange = 0.6f..2.0f)
+                Text("CPS Opacity: ${(profile.cpsOpacity * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
+                Slider(value = profile.cpsOpacity, onValueChange = { onUpdateProfile(profile.copy(cpsOpacity = it)) }, valueRange = 0.2f..1f)
             }
         }
     }

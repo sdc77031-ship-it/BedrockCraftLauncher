@@ -36,34 +36,92 @@ class InstanceOptionsManager(private val storage: InstanceStorageManager) {
         if (mode == RendererMode.AUTO) return "AUTO (options.txt unchanged)"
         val file = storage.optionsFile(instanceId)
         val map = if (file.exists()) parse(file).toMutableMap() else linkedMapOf()
-        val summary = when (mode) {
-            RendererMode.AUTO -> "AUTO"
-            RendererMode.OPENGL_ES -> {
-                map["graphics_api"] = "0"
-                map["graphics_mode"] = "1"
-                map["graphics_mode_switch"] = "1"
-                "OpenGL ES (graphics_api:0, graphics_mode:1)"
-            }
-            RendererMode.VULKAN -> {
-                map["graphics_api"] = "1"
-                map["graphics_mode_switch"] = "1"
-                "Vulkan Experimental (graphics_api:1)"
-            }
-            RendererMode.VIBRANT_VISUALS -> {
-                map["graphics_mode"] = "2"
-                map["graphics_mode_switch"] = "1"
-                "Deferred / Vibrant Visuals (graphics_mode:2)"
-            }
-        }
+        val summary = applyRendererModeToMap(map, mode)
+        file.parentFile?.mkdirs()
         file.writeText(map.entries.joinToString("\n") { "${it.key}:${it.value}" } + "\n")
         return summary
     }
 
     companion object {
+        fun applyRendererModeToMap(map: MutableMap<String, String>, mode: RendererMode): String = when (mode) {
+            RendererMode.AUTO -> "AUTO (options.txt unchanged)"
+            RendererMode.OPENGL_ES_POTATO -> {
+                map["graphics_api"] = "0"
+                map["graphics_mode"] = "0"
+                map["graphics_mode_switch"] = "1"
+                map["gfx_raytracing"] = "0"
+                map["gfx_fancygraphics"] = "0"
+                map["gfx_smoothlighting"] = "0"
+                map["gfx_fancyskies"] = "0"
+                map["gfx_toggleclouds"] = "0"
+                map["gfx_bubble_particles"] = "0"
+                map["gfx_msaa"] = "1"
+                map["gfx_texel_aa_2"] = "0"
+                map["gfx_upscaling"] = "1"
+                map["gfx_async_texture_loads"] = "1"
+                map["gfx_max_dequed_textures_per_frame"] = "4"
+                map["gfx_multithreaded_renderer"] = "1"
+                map["gfx_multithreaded_rendering"] = "1"
+                map["screen_animations"] = "0"
+                "OpenGL ES Lite / Potato (graphics_api:0, graphics_mode:0, MSAA:1, texQ:4)"
+            }
+            RendererMode.OPENGL_ES_SIMPLE -> {
+                map["graphics_api"] = "0"
+                map["graphics_mode"] = "0"
+                map["graphics_mode_switch"] = "1"
+                map["gfx_raytracing"] = "0"
+                map["gfx_fancygraphics"] = "0"
+                map["gfx_smoothlighting"] = "0"
+                map["gfx_fancyskies"] = "0"
+                map["gfx_toggleclouds"] = "0"
+                map["gfx_msaa"] = "1"
+                "OpenGL ES Simple (graphics_api:0, graphics_mode:0, MSAA:1)"
+            }
+            RendererMode.OPENGL_ES -> {
+                map["graphics_api"] = "0"
+                map["graphics_mode"] = "1"
+                map["graphics_mode_switch"] = "1"
+                map["gfx_raytracing"] = "0"
+                "OpenGL ES Fancy (graphics_api:0, graphics_mode:1)"
+            }
+            RendererMode.VULKAN_SIMPLE -> {
+                map["graphics_api"] = "1"
+                map["graphics_mode"] = "0"
+                map["graphics_mode_switch"] = "1"
+                map["gfx_raytracing"] = "0"
+                map["gfx_fancygraphics"] = "0"
+                map["gfx_smoothlighting"] = "0"
+                map["gfx_fancyskies"] = "0"
+                map["gfx_toggleclouds"] = "0"
+                map["gfx_msaa"] = "1"
+                "Vulkan Simple (graphics_api:1, graphics_mode:0, MSAA:1)"
+            }
+            RendererMode.VULKAN -> {
+                map["graphics_api"] = "1"
+                map["graphics_mode"] = "1"
+                map["graphics_mode_switch"] = "1"
+                map["gfx_raytracing"] = "0"
+                "Vulkan Experimental (graphics_api:1, graphics_mode:1)"
+            }
+            RendererMode.VIBRANT_VISUALS -> {
+                map["graphics_mode"] = "2"
+                map["graphics_mode_switch"] = "1"
+                map["gfx_raytracing"] = "0"
+                "Deferred / Vibrant Visuals (graphics_mode:2)"
+            }
+            RendererMode.RAY_TRACED -> {
+                map["graphics_mode"] = "3"
+                map["graphics_mode_switch"] = "1"
+                map["gfx_raytracing"] = "1"
+                "Ray Traced Experimental (graphics_mode:3, gfx_raytracing:1)"
+            }
+        }
+
         fun readOptionsFromFile(file: File): InstanceOptions {
             if (!file.exists()) return InstanceOptions()
             val map = parse(file)
             val rawFps = map["gfx_max_framerate"]?.toIntOrNull()
+            val rawMsaa = map["gfx_msaa"]?.toIntOrNull() ?: 1
             return InstanceOptions(
                 renderDistanceChunks = map["gfx_viewdistance"]?.toIntOrNull()?.div(16)?.coerceIn(4, 32) ?: 12,
                 maxFramerate = when {
@@ -80,10 +138,23 @@ class InstanceOptionsManager(private val storage: InstanceStorageManager) {
                 fancyGraphics = (map["gfx_fancygraphics"] ?: "1") == "1",
                 viewBobbing = (map["gfx_viewbobbing"] ?: "1") == "1",
                 smoothLighting = (map["gfx_smoothlighting"] ?: "1") == "1",
-                multithreadedRendering = (map["gfx_multithreaded_rendering"] ?: "1") == "1",
+                multithreadedRendering = (map["gfx_multithreaded_renderer"] ?: map["gfx_multithreaded_rendering"] ?: "1") == "1",
                 showCoordinates = (map["dev_showcoordinates"] ?: map["game_showcoordinates"] ?: "0") == "1",
                 sensitivity = map["ctrl_sensitivity"]?.toFloatOrNull()?.coerceIn(0.01f, 1f) ?: 0.5f,
-                invertMouse = (map["ctrl_invertmouse"] ?: "0") == "1"
+                invertMouse = (map["ctrl_invertmouse"] ?: "0") == "1",
+                renderClouds = (map["gfx_toggleclouds"] ?: "1") == "1",
+                fancySkies = (map["gfx_fancyskies"] ?: "1") == "1",
+                bubbleParticles = (map["gfx_bubble_particles"] ?: "0") == "1",
+                msaaSamples = when {
+                    rawMsaa >= 4 -> 4
+                    rawMsaa >= 2 -> 2
+                    else -> 1
+                },
+                texelAa = (map["gfx_texel_aa_2"] ?: "0") == "1",
+                upscaling = (map["gfx_upscaling"] ?: "0") == "1",
+                asyncTextureLoads = (map["gfx_async_texture_loads"] ?: "1") == "1",
+                maxDequeuedTexturesPerFrame = map["gfx_max_dequed_textures_per_frame"]?.toIntOrNull()?.coerceIn(2, 32) ?: 16,
+                screenAnimations = (map["screen_animations"] ?: "1") == "1"
             )
         }
 
@@ -101,10 +172,25 @@ class InstanceOptionsManager(private val storage: InstanceStorageManager) {
             map["gfx_fancygraphics"] = if (options.fancyGraphics) "1" else "0"
             map["gfx_viewbobbing"] = if (options.viewBobbing) "1" else "0"
             map["gfx_smoothlighting"] = if (options.smoothLighting) "1" else "0"
-            map["gfx_multithreaded_rendering"] = if (options.multithreadedRendering) "1" else "0"
+            val mtVal = if (options.multithreadedRendering) "1" else "0"
+            map["gfx_multithreaded_rendering"] = mtVal
+            map["gfx_multithreaded_renderer"] = mtVal
             map["dev_showcoordinates"] = if (options.showCoordinates) "1" else "0"
             map["ctrl_sensitivity"] = options.sensitivity.coerceIn(0.01f, 1f).toString()
             map["ctrl_invertmouse"] = if (options.invertMouse) "1" else "0"
+            map["gfx_toggleclouds"] = if (options.renderClouds) "1" else "0"
+            map["gfx_fancyskies"] = if (options.fancySkies) "1" else "0"
+            map["gfx_bubble_particles"] = if (options.bubbleParticles) "1" else "0"
+            map["gfx_msaa"] = when {
+                options.msaaSamples >= 4 -> "4"
+                options.msaaSamples >= 2 -> "2"
+                else -> "1"
+            }
+            map["gfx_texel_aa_2"] = if (options.texelAa) "1" else "0"
+            map["gfx_upscaling"] = if (options.upscaling) "1" else "0"
+            map["gfx_async_texture_loads"] = if (options.asyncTextureLoads) "1" else "0"
+            map["gfx_max_dequed_textures_per_frame"] = options.maxDequeuedTexturesPerFrame.coerceIn(2, 32).toString()
+            map["screen_animations"] = if (options.screenAnimations) "1" else "0"
             file.writeText(map.entries.joinToString("\n") { "${it.key}:${it.value}" } + "\n")
         }
 

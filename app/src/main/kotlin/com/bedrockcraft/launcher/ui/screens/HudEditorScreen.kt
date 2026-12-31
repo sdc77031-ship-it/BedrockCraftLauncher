@@ -105,6 +105,7 @@ import com.bedrockcraft.launcher.ui.components.Media3VideoSurface
 import com.bedrockcraft.launcher.ui.components.VisualColorPicker
 import com.bedrockcraft.launcher.ui.components.toContentScale
 import com.bedrockcraft.launcher.ui.theme.BedrockColors
+import com.bedrockcraft.launcher.ui.theme.CornTokens
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -271,7 +272,7 @@ fun HudEditorScreen(
     val canvasView: @Composable (Modifier) -> Unit = { mod ->
         BoxWithConstraints(
             modifier = mod
-                .background(Color(0xFF0A0C0F))
+                .background(CornTokens.NeutralDarkBg)
                 .border(0.75.dp, MaterialTheme.colorScheme.outline)
                 .graphicsLayer {
                     scaleX = previewZoom
@@ -407,10 +408,8 @@ fun HudEditorScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    "LAYERS (${draftProfile.hudWidgets.size})",
-                    fontSize = 9.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.6.sp,
+                    "Слои (${draftProfile.hudWidgets.size})",
+                    style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -462,7 +461,7 @@ fun HudEditorScreen(
                     ClientIconButton(
                         icon = if (w.locked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
                         contentDescription = "Lock position",
-                        tint = if (w.locked) Color(0xFFD99A2B) else MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = if (w.locked) CornTokens.StatusWarning else MaterialTheme.colorScheme.onSurfaceVariant,
                         onClick = { updateWidget(w.id, pushUndo = true) { it.copy(locked = !it.locked) } },
                         sizeDp = 20
                     )
@@ -494,7 +493,7 @@ fun HudEditorScreen(
             if (w == null) {
                 Text("Select or add a layer.", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
-                Text("${w.type.label.uppercase()} · TRANSFORM", fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("${w.type.label} · Позиция", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedTextField(
                     value = w.label,
                     onValueChange = { txt -> updateWidget(w.id) { it.copy(label = txt.take(28)) } },
@@ -785,7 +784,7 @@ fun HudEditorScreen(
             title = { Text("Add HUD Element", style = MaterialTheme.typography.titleMedium) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    HudWidgetType.entries.chunked(2).forEach { pair ->
+                    HudWidgetType.entries.filter { it != HudWidgetType.VOICE_INDICATOR }.chunked(2).forEach { pair ->
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             pair.forEach { type ->
                                 ClientButton(

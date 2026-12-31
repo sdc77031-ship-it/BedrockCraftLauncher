@@ -1,7 +1,7 @@
 package com.bedrockcraft.launcher.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,18 +19,16 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -39,7 +37,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bedrockcraft.launcher.MainViewModel
 import com.bedrockcraft.launcher.R
 import com.bedrockcraft.launcher.core.common.FormatUtils
-import com.bedrockcraft.launcher.ui.theme.BedrockColors
+import com.bedrockcraft.launcher.ui.components.ClientTag
+import com.bedrockcraft.launcher.ui.theme.CornRadii
+import com.bedrockcraft.launcher.ui.theme.CornTokens
 
 @Composable
 fun LaunchHistoryScreen(
@@ -78,7 +78,7 @@ fun LaunchHistoryScreen(
             }
             if (history.isNotEmpty()) {
                 IconButton(onClick = { vm.clearLaunchHistory() }) {
-                    Icon(Icons.Rounded.DeleteSweep, contentDescription = stringResource(R.string.clear_all), tint = BedrockColors.Danger)
+                    Icon(Icons.Rounded.DeleteSweep, contentDescription = stringResource(R.string.clear_all), tint = CornTokens.StatusError)
                 }
             }
         }
@@ -92,42 +92,37 @@ fun LaunchHistoryScreen(
             }
         } else {
             LazyColumn(
-                contentPadding = PaddingValues(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                contentPadding = PaddingValues(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(history, key = { it.id }) { entry ->
                     val matchingInstance = instances.firstOrNull { it.id == entry.instanceId }
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(4.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+                    val shape = RoundedCornerShape(CornRadii.container)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(shape)
+                            .background(MaterialTheme.colorScheme.surface)
+                            .border(CornTokens.BorderWidth, MaterialTheme.colorScheme.outline, shape)
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(entry.displayName, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(
-                                    "v${entry.versionName} • ${FormatUtils.formatDateTime(entry.launchedAt)}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Surface(shape = RoundedCornerShape(6.dp), color = BedrockColors.Teal.copy(alpha = 0.16f)) {
-                                        Text(entry.loaderMode, style = MaterialTheme.typography.labelSmall, color = BedrockColors.TealGlow, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
-                                    }
-                                    Surface(shape = RoundedCornerShape(6.dp), color = BedrockColors.Emerald.copy(alpha = 0.16f)) {
-                                        Text(entry.rendererMode, style = MaterialTheme.typography.labelSmall, color = BedrockColors.EmeraldBright, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
-                                    }
-                                }
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(entry.displayName, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                "v${entry.versionName} • ${FormatUtils.formatDateTime(entry.launchedAt)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                ClientTag(entry.loaderMode, CornTokens.NeutralDarkSecondary)
+                                ClientTag(entry.rendererMode, CornTokens.StatusSuccess)
                             }
-                            if (matchingInstance != null) {
-                                IconButton(onClick = { vm.launchInstance(matchingInstance) }) {
-                                    Icon(Icons.Rounded.PlayArrow, contentDescription = stringResource(R.string.play_short), tint = BedrockColors.EmeraldBright)
-                                }
+                        }
+                        if (matchingInstance != null) {
+                            IconButton(onClick = { vm.launchInstance(matchingInstance) }) {
+                                Icon(Icons.Rounded.PlayArrow, contentDescription = stringResource(R.string.play_short), tint = CornTokens.StatusSuccess)
                             }
                         }
                     }

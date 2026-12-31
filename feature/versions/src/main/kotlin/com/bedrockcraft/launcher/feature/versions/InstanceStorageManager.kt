@@ -47,8 +47,18 @@ class InstanceStorageManager(private val context: Context) {
     fun cacheDir(instanceId: String): File = File(instanceDir(instanceId), "cache").apply { mkdirs() }
     fun worldBackupsDir(instanceId: String): File = File(instanceDir(instanceId), "backups/worlds").apply { mkdirs() }
 
-    fun runtimeNativeLibDir(instanceId: String): File =
-        File(context.filesDir, "minecraft_libs/${sanitizeId(instanceId)}/arm64").apply { mkdirs() }
+    fun defaultProcessAbi(): String =
+        if (android.os.Process.is64Bit()) {
+            android.os.Build.SUPPORTED_64_BIT_ABIS.firstOrNull() ?: "arm64-v8a"
+        } else {
+            android.os.Build.SUPPORTED_32_BIT_ABIS.firstOrNull() ?: "armeabi-v7a"
+        }
+
+    private fun abiDirSegment(abi: String): String =
+        if (abi == "arm64-v8a") "arm64" else sanitizeId(abi)
+
+    fun runtimeNativeLibDir(instanceId: String, abi: String = defaultProcessAbi()): File =
+        File(context.filesDir, "minecraft_libs/${sanitizeId(instanceId)}/${abiDirSegment(abi)}").apply { mkdirs() }
 
     fun activeNamespaceMarkerFile(): File =
         File(context.filesDir, "active_minecraft_lib_dir.txt")

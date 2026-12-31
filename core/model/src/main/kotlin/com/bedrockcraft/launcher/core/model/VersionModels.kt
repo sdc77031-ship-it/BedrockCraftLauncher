@@ -49,12 +49,20 @@ enum class LibraryLoaderMode {
 enum class RendererMode {
     /** Let Minecraft Bedrock pick its default graphics API and mode. */
     AUTO,
-    /** OpenGL ES 3.0 (writes graphics_api:0, graphics_mode:1 / Fancy). */
+    /** Ultra-low OpenGL ES 3.0 preset for weak GPUs/CPUs (Simple mode, clouds/skies/bubbles/AA off, async texture cap). */
+    OPENGL_ES_POTATO,
+    /** OpenGL ES 3.0 Simple mode (graphics_api:0, graphics_mode:0, basic shaders, MSAA off). */
+    OPENGL_ES_SIMPLE,
+    /** OpenGL ES 3.0 Fancy mode (writes graphics_api:0, graphics_mode:1). */
     OPENGL_ES,
+    /** Vulkan Simple mode (graphics_api:1, graphics_mode:0, lightweight shaders for devices with good Vulkan drivers). */
+    VULKAN_SIMPLE,
     /** Experimental Vulkan backend (writes graphics_api:1; only effective if device & build support Vulkan). */
     VULKAN,
     /** Deferred / Vibrant Visuals mode (writes graphics_mode:2, graphics_mode_switch:1). */
-    VIBRANT_VISUALS
+    VIBRANT_VISUALS,
+    /** Experimental Ray Traced mode (writes graphics_mode:3, gfx_raytracing:1; hardware/build dependent, not for weak devices). */
+    RAY_TRACED
 }
 
 data class NativeLibraryEntry(
@@ -135,7 +143,16 @@ data class InstanceOptions(
     val multithreadedRendering: Boolean = true,
     val showCoordinates: Boolean = false,
     val sensitivity: Float = 0.5f,
-    val invertMouse: Boolean = false
+    val invertMouse: Boolean = false,
+    val renderClouds: Boolean = true,
+    val fancySkies: Boolean = true,
+    val bubbleParticles: Boolean = false,
+    val msaaSamples: Int = 1,            // 1 = Off, 2, 4
+    val texelAa: Boolean = false,
+    val upscaling: Boolean = false,
+    val asyncTextureLoads: Boolean = true,
+    val maxDequeuedTexturesPerFrame: Int = 16,
+    val screenAnimations: Boolean = true
 )
 
 data class PlayStoreLicenseStatus(

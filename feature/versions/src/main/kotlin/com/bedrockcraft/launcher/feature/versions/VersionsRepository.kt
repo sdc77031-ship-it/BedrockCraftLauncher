@@ -77,6 +77,9 @@ class VersionsRepository(private val context: Context) {
      * `files/active_minecraft_lib_dir.txt` BEFORE Zygote forks `:minecraft`, so
      * `BclAppComponentFactory` mounts the directory into `:minecraft`'s linker namespace.
      */
+    fun resolveNativeLibDir(instance: GameInstance): java.io.File =
+        GamePackageManager(context, storage, instance).nativeLibDir
+
     suspend fun prepareActiveNamespace(instance: GameInstance): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val gpm = GamePackageManager(context, storage, instance)

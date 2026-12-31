@@ -34,7 +34,6 @@ import com.bedrockcraft.launcher.core.model.HudElementConfig
 import com.bedrockcraft.launcher.core.model.HudElementType
 import com.bedrockcraft.launcher.core.model.PluginPermission
 import com.bedrockcraft.launcher.core.network.RakNetPinger
-import com.bedrockcraft.launcher.feature.voice.VoiceForegroundService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -49,7 +48,7 @@ import kotlin.math.abs
  * Floating In-Game Menu, Custom Buttons, CPS Counter, and Custom HUD overlay service.
  * Uses only standard `SYSTEM_ALERT_WINDOW` (`TYPE_APPLICATION_OVERLAY`) — zero hidden APIs.
  * Every metric is genuine (RAM/CPU/Thermal from SystemMonitor, real RakNet ping, real touch CPS,
- * real voice status, real BDS bridge coords when connected, honest "N/A" labels otherwise).
+ * honest "N/A" labels otherwise).
  */
 class InGameOverlayService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -66,7 +65,6 @@ class InGameOverlayService : Service() {
     private var pingTargetPort: Int = 19132
 
     private var statsTextView: TextView? = null
-    private var voiceTextView: TextView? = null
     private var cpsTextView: TextView? = null
 
     companion object {
@@ -167,7 +165,6 @@ class InGameOverlayService : Service() {
         buttonViews.forEach { runCatching { wm.removeView(it) } }
         buttonViews.clear()
         statsTextView = null
-        voiceTextView = null
         cpsTextView = null
     }
 
@@ -184,7 +181,7 @@ class InGameOverlayService : Service() {
         val size = (44 * d * profile.menuButtonScale.coerceIn(0.7f, 1.8f)).toInt()
         val btn = TextView(this).apply {
             text = "CL"
-            setTextColor(Color.parseColor("#E8EAED"))
+            setTextColor(Color.parseColor("#E6E8EC"))
             textSize = 12f * profile.menuButtonScale.coerceIn(0.8f, 1.4f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
@@ -193,7 +190,7 @@ class InGameOverlayService : Service() {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = 8 * d
                 setColor(Color.parseColor("#17191C"))
-                setStroke((1 * d).toInt().coerceAtLeast(1), Color.parseColor("#D49B35"))
+                setStroke((1 * d).toInt().coerceAtLeast(1), Color.parseColor("#C9943A"))
             }
             elevation = 0f
         }
@@ -239,7 +236,6 @@ class InGameOverlayService : Service() {
             menuPanelView?.let { runCatching { wm.removeView(it) } }
             menuPanelView = null
             statsTextView = null
-            voiceTextView = null
             cpsTextView = null
         }
     }
@@ -249,9 +245,6 @@ class InGameOverlayService : Service() {
         val dm = resources.displayMetrics
         val d = dm.density
         val pad = (12 * d).toInt()
-        val app = applicationContext as? BedrockCraftApp
-        val container = app?.let { runCatching { it.container }.getOrNull() }
-
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad, pad, pad)
@@ -268,15 +261,15 @@ class InGameOverlayService : Service() {
             gravity = Gravity.CENTER_VERTICAL
         }
         val title = TextView(this).apply {
-            text = "HUD / Voice Overlay"
-            setTextColor(Color.parseColor("#E8EAED"))
+            text = "HUD Overlay"
+            setTextColor(Color.parseColor("#E6E8EC"))
             textSize = 14f
             typeface = Typeface.DEFAULT_BOLD
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         val closeBtn = TextView(this).apply {
             text = "Close"
-            setTextColor(Color.parseColor("#9AA0A6"))
+            setTextColor(Color.parseColor("#949AA6"))
             textSize = 12f
             setOnClickListener { toggleMenuPanel() }
         }
@@ -285,7 +278,7 @@ class InGameOverlayService : Service() {
         panel.addView(header)
 
         val statsTv = TextView(this).apply {
-            setTextColor(Color.parseColor("#E8EAED"))
+            setTextColor(Color.parseColor("#E6E8EC"))
             textSize = 11.5f
             typeface = Typeface.MONOSPACE
             setPadding(0, (8 * d).toInt(), 0, (6 * d).toInt())
@@ -294,7 +287,7 @@ class InGameOverlayService : Service() {
         panel.addView(statsTv)
 
         val cpsTv = TextView(this).apply {
-            setTextColor(Color.parseColor("#D49B35"))
+            setTextColor(Color.parseColor("#C9943A"))
             textSize = 12f
             typeface = Typeface.MONOSPACE
             setPadding(0, (2 * d).toInt(), 0, (4 * d).toInt())
@@ -303,14 +296,14 @@ class InGameOverlayService : Service() {
         panel.addView(cpsTv)
 
         // Real CPS tap pad inside menu
-        val tapPad = makeChipButton("TAP (CPS)", "#D49B35", "#12100A") {
+        val tapPad = makeChipButton("TAP (CPS)", "#C9943A", "#0E0F11") {
             InGameSessionState.recordRealTap()
             updateMenuContent()
         }
         val cpsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(tapPad, LinearLayout.LayoutParams(0, (36 * d).toInt(), 1f).apply { marginEnd = (6 * d).toInt() })
-            addView(makeChipButton("Reset CPS", "#202328", "#E8EAED") {
+            addView(makeChipButton("Reset CPS", "#1F2227", "#E6E8EC") {
                 InGameSessionState.resetCps()
                 updateMenuContent()
             }, LinearLayout.LayoutParams(0, (36 * d).toInt(), 1f))
@@ -320,41 +313,15 @@ class InGameOverlayService : Service() {
         val timerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, (6 * d).toInt(), 0, (6 * d).toInt())
-            addView(makeChipButton("Timer", "#202328", "#E8EAED") {
+            addView(makeChipButton("Timer", "#1F2227", "#E6E8EC") {
                 InGameSessionState.toggleTimer()
                 updateMenuContent()
             }, LinearLayout.LayoutParams(0, (34 * d).toInt(), 1f).apply { marginEnd = (6 * d).toInt() })
-            addView(makeChipButton("Ping Now", "#202328", "#E8EAED") {
+            addView(makeChipButton("Ping Now", "#1F2227", "#E6E8EC") {
                 triggerPing()
             }, LinearLayout.LayoutParams(0, (34 * d).toInt(), 1f))
         }
         panel.addView(timerRow)
-
-        val voiceTv = TextView(this).apply {
-            setTextColor(Color.parseColor("#9AA0A6"))
-            textSize = 11.5f
-            setPadding(0, (4 * d).toInt(), 0, (4 * d).toInt())
-        }
-        voiceTextView = voiceTv
-        panel.addView(voiceTv)
-
-        val voiceRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            addView(makeChipButton("Mute / Unmute", "#202328", "#E8EAED") {
-                container?.voiceEngine?.toggleMute()
-                updateMenuContent()
-            }, LinearLayout.LayoutParams(0, (34 * d).toInt(), 1f).apply { marginEnd = (6 * d).toInt() })
-            val pttBtn = makeChipButton("HOLD PTT", "#D49B35", "#12100A") {}
-            pttBtn.setOnTouchListener { _, ev ->
-                when (ev.action) {
-                    MotionEvent.ACTION_DOWN -> { container?.voiceEngine?.setPttActive(true); true }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { container?.voiceEngine?.setPttActive(false); true }
-                    else -> false
-                }
-            }
-            addView(pttBtn, LinearLayout.LayoutParams(0, (34 * d).toInt(), 1f))
-        }
-        panel.addView(voiceRow)
 
         // Declarative MENU plugin quick actions
         val pluginActions = runCatching {
@@ -366,19 +333,19 @@ class InGameOverlayService : Service() {
         if (pluginActions.isNotEmpty()) {
             val label = TextView(this).apply {
                 text = "Plugin Actions"
-                setTextColor(Color.parseColor("#949CA8"))
+                setTextColor(Color.parseColor("#949AA6"))
                 textSize = 10.5f
                 setPadding(0, (8 * d).toInt(), 0, (4 * d).toInt())
             }
             panel.addView(label)
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             pluginActions.forEachIndexed { idx, act ->
-                row.addView(makeChipButton(act.label, "#262B33", "#F1F3F5") {
+                row.addView(makeChipButton(act.label, "#1F2227", "#E6E8EC") {
                     when (act.action) {
                         "reset_cps" -> InGameSessionState.resetCps()
                         "toggle_timer" -> InGameSessionState.toggleTimer()
-                        "toggle_mute" -> container?.voiceEngine?.toggleMute()
-                        "open_forge", "open_voice", "open_settings" -> openLauncher()
+                        "toggle_hud" -> stop(this@InGameOverlayService)
+                        "open_forge", "open_settings", "open_performance", "open_appearance", "open_hud_editor", "open_virtual_keys" -> openLauncher()
                     }
                     updateMenuContent()
                 }, LinearLayout.LayoutParams(0, (32 * d).toInt(), 1f).apply {
@@ -392,10 +359,10 @@ class InGameOverlayService : Service() {
         val bottomRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, (8 * d).toInt(), 0, 0)
-            addView(makeChipButton("Launcher", "#20242A", "#E6EAF0") {
+            addView(makeChipButton("Launcher", "#1F2227", "#E6E8EC") {
                 openLauncher()
             }, LinearLayout.LayoutParams(0, (34 * d).toInt(), 1f).apply { marginEnd = (6 * d).toInt() })
-            addView(makeChipButton("Hide HUD", "#3B1D1D", "#F87171") {
+            addView(makeChipButton("Hide HUD", "#1F2227", "#C25959") {
                 stop(this@InGameOverlayService)
             }, LinearLayout.LayoutParams(0, (34 * d).toInt(), 1f))
         }
@@ -429,7 +396,7 @@ class InGameOverlayService : Service() {
             background = GradientDrawable().apply {
                 setColor(Color.parseColor(bgHex))
                 cornerRadius = 8 * d
-                setStroke((1 * d).toInt(), Color.parseColor("#2C323B"))
+                setStroke((1 * d).toInt(), Color.parseColor("#2C3037"))
             }
             setOnClickListener { onClick() }
         }
@@ -438,17 +405,17 @@ class InGameOverlayService : Service() {
     private fun attachHudElements(profile: ControlProfile) {
         val dm = resources.displayMetrics
         val d = dm.density
-        profile.hudElements.filter { it.enabled }.forEach { el ->
+        profile.hudElements.filter { it.enabled && it.type != HudElementType.VOICE }.forEach { el ->
             val tv = TextView(this).apply {
-                setTextColor(Color.parseColor("#F1F3F5"))
+                setTextColor(Color.parseColor("#E6E8EC"))
                 textSize = 11f * el.scale.coerceIn(0.6f, 1.8f)
                 typeface = Typeface.MONOSPACE
                 alpha = el.opacity.coerceIn(0.15f, 1f)
                 setPadding((8 * d).toInt(), (4 * d).toInt(), (8 * d).toInt(), (4 * d).toInt())
                 background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#B3101214"))
-                    cornerRadius = 7 * d
-                    setStroke((1 * d).toInt(), Color.parseColor("#2C323B"))
+                    setColor(Color.parseColor("#CC16181B"))
+                    cornerRadius = 6 * d
+                    setStroke((1 * d).toInt(), Color.parseColor("#2C3037"))
                 }
             }
             val binder: (TextView) -> Unit = { view ->
@@ -476,11 +443,18 @@ class InGameOverlayService : Service() {
     private fun attachCustomButtons(profile: ControlProfile) {
         val dm = resources.displayMetrics
         val d = dm.density
-        profile.buttons.filter { it.visible && it.action != CustomButtonAction.TOGGLE_MENU }.forEach { b ->
+        profile.buttons.filter {
+            it.visible && it.action !in setOf(
+                CustomButtonAction.TOGGLE_MENU,
+                CustomButtonAction.PTT_HOLD,
+                CustomButtonAction.MUTE_VOICE,
+                CustomButtonAction.TOGGLE_VOICE_OVERLAY
+            )
+        }.forEach { b ->
             val bgColor = runCatching { Color.parseColor(b.colorHex) }.getOrDefault(Color.parseColor("#17191C"))
             val tv = TextView(this).apply {
                 text = b.label
-                setTextColor(Color.parseColor("#E8EAED"))
+                setTextColor(Color.parseColor("#E6E8EC"))
                 textSize = 11f
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
@@ -503,30 +477,16 @@ class InGameOverlayService : Service() {
                 y = (dm.heightPixels * b.yFraction.coerceIn(0f, 0.92f)).toInt()
             }
 
-            val app = applicationContext as? BedrockCraftApp
-            val container = app?.let { runCatching { it.container }.getOrNull() }
-            if (b.action == CustomButtonAction.PTT_HOLD) {
-                tv.setOnTouchListener { _, ev ->
-                    when (ev.action) {
-                        MotionEvent.ACTION_DOWN -> { container?.voiceEngine?.setPttActive(true); true }
-                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { container?.voiceEngine?.setPttActive(false); true }
-                        else -> false
-                    }
+            tv.setOnClickListener {
+                InGameSessionState.recordRealTap()
+                when (b.action) {
+                    CustomButtonAction.RESET_CPS -> InGameSessionState.resetCps()
+                    CustomButtonAction.TOGGLE_TIMER -> InGameSessionState.toggleTimer()
+                    CustomButtonAction.PING_NOW -> triggerPing()
+                    CustomButtonAction.OPEN_LAUNCHER -> openLauncher()
+                    else -> Unit
                 }
-            } else {
-                tv.setOnClickListener {
-                    InGameSessionState.recordRealTap()
-                    when (b.action) {
-                        CustomButtonAction.MUTE_VOICE -> container?.voiceEngine?.toggleMute()
-                        CustomButtonAction.RESET_CPS -> InGameSessionState.resetCps()
-                        CustomButtonAction.TOGGLE_TIMER -> InGameSessionState.toggleTimer()
-                        CustomButtonAction.TOGGLE_VOICE_OVERLAY -> VoiceForegroundService.setOverlay(this, true)
-                        CustomButtonAction.PING_NOW -> triggerPing()
-                        CustomButtonAction.OPEN_LAUNCHER -> openLauncher()
-                        else -> Unit
-                    }
-                    updateHudAndMenu()
-                }
+                updateHudAndMenu()
             }
 
             buttonViews.add(tv)
@@ -557,13 +517,10 @@ class InGameOverlayService : Service() {
         val app = applicationContext as? BedrockCraftApp
         val container = app?.let { runCatching { it.container }.getOrNull() }
         val snap = container?.systemMonitor?.snapshot()
-        val voice = container?.voiceEngine?.state?.value
         val net = currentNetworkLabel()
         val cps = InGameSessionState.cpsStats.value
         val timer = InGameSessionState.formatDuration(InGameSessionState.timerElapsedSec.value)
         val ping = InGameSessionState.lastPingMs.value?.let { "${it}ms" } ?: InGameSessionState.lastPingLabel.value
-        val coords = voice?.selfPosition?.let { "%.0f, %.0f, %.0f (%s)".format(it.x, it.y, it.z, it.dimension) }
-            ?: "Bridge offline"
 
         statsTextView?.text = buildString {
             appendLine("FPS (MC): N/A (Android blocks cross-proc GPU)")
@@ -571,33 +528,22 @@ class InGameOverlayService : Service() {
             val cpuStr = snap?.cpuLoadPercent?.let { "%.1f%% (%s)".format(it, snap.cpuScope) } ?: "N/A (${snap?.cpuScope ?: "os"})"
             appendLine("CPU: $cpuStr | Temp: ${snap?.batteryTempC?.let { "%.1f°C".format(it) } ?: "N/A"}")
             appendLine("Net: $net | Ping: $ping")
-            appendLine("XYZ: $coords")
             append("Timer: $timer")
         }
         cpsTextView?.text = "CPS: ${cps.currentCps}  |  Max: ${cps.maxCps}  |  Avg: ${"%.1f".format(cps.avgCps)}  (${cps.totalClicks})"
-        voiceTextView?.text = if (voice?.currentRoom != null) {
-            "Voice: ${voice.currentRoom?.name} (${voice.participants.size}) • ${if (voice.selfMuted) "MUTED" else "LIVE"}"
-        } else {
-            "Voice: Not in a room"
-        }
     }
 
     private fun formatHudText(el: HudElementConfig): String {
-        val app = applicationContext as? BedrockCraftApp
-        val container = app?.let { runCatching { it.container }.getOrNull() }
-        val voice = container?.voiceEngine?.state?.value
         val cps = InGameSessionState.cpsStats.value
         return when (el.type) {
             HudElementType.FPS -> "FPS: N/A*"
             HudElementType.CPS -> "CPS: ${cps.currentCps} (M:${cps.maxCps})"
-            HudElementType.COORDS -> voice?.selfPosition?.let { "XYZ: ${it.x.toInt()} ${it.y.toInt()} ${it.z.toInt()}" } ?: "XYZ: No bridge"
+            HudElementType.COORDS -> "XYZ: No bridge"
             HudElementType.FACING -> "DIR: Bridge req."
             HudElementType.TIMER -> "TIME: ${InGameSessionState.formatDuration(InGameSessionState.timerElapsedSec.value)}"
             HudElementType.PING -> "PING: ${InGameSessionState.lastPingMs.value?.let { "${it}ms" } ?: InGameSessionState.lastPingLabel.value}"
             HudElementType.CONNECTION -> currentNetworkLabel()
-            HudElementType.VOICE -> if (voice?.currentRoom != null) {
-                if (voice.selfMuted) "MIC: OFF" else "MIC: ON (${voice.participants.size})"
-            } else "MIC: Idle"
+            HudElementType.VOICE -> ""
             HudElementType.CUSTOM_TEXT -> el.customText.ifBlank { el.label }
         }
     }

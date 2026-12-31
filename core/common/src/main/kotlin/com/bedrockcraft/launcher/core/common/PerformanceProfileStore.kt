@@ -18,6 +18,52 @@ object PerformanceProfileStore {
 
     val builtInPresets: List<PerformanceProfile> = listOf(
         PerformanceProfile(
+            id = "preset_ultra_low",
+            name = "Ultra Low (Weak Device)",
+            isBuiltIn = true,
+            renderDistanceChunks = 4,
+            maxFramerate = 30,
+            fov = 60f,
+            vsyncEnabled = true,
+            lowMemoryMode = true,
+            animationsEnabled = false,
+            rendererMode = RendererMode.OPENGL_ES_POTATO,
+            fancyGraphics = false,
+            smoothLighting = false,
+            renderClouds = false,
+            fancySkies = false,
+            bubbleParticles = false,
+            msaaSamples = 1,
+            texelAa = false,
+            upscaling = true,
+            asyncTextureLoads = true,
+            maxDequeuedTexturesPerFrame = 4,
+            screenAnimations = false
+        ),
+        PerformanceProfile(
+            id = "preset_low_60",
+            name = "Low-End 60 FPS",
+            isBuiltIn = true,
+            renderDistanceChunks = 6,
+            maxFramerate = 60,
+            fov = 60f,
+            vsyncEnabled = false,
+            lowMemoryMode = true,
+            animationsEnabled = false,
+            rendererMode = RendererMode.OPENGL_ES_POTATO,
+            fancyGraphics = false,
+            smoothLighting = false,
+            renderClouds = false,
+            fancySkies = false,
+            bubbleParticles = false,
+            msaaSamples = 1,
+            texelAa = false,
+            upscaling = true,
+            asyncTextureLoads = true,
+            maxDequeuedTexturesPerFrame = 6,
+            screenAnimations = false
+        ),
+        PerformanceProfile(
             id = "preset_battery",
             name = "Battery Saver",
             isBuiltIn = true,
@@ -27,7 +73,41 @@ object PerformanceProfileStore {
             vsyncEnabled = true,
             lowMemoryMode = true,
             animationsEnabled = false,
-            rendererMode = RendererMode.OPENGL_ES
+            rendererMode = RendererMode.OPENGL_ES_SIMPLE,
+            fancyGraphics = false,
+            smoothLighting = false,
+            renderClouds = false,
+            fancySkies = false,
+            bubbleParticles = false,
+            msaaSamples = 1,
+            texelAa = false,
+            upscaling = false,
+            asyncTextureLoads = true,
+            maxDequeuedTexturesPerFrame = 8,
+            screenAnimations = false
+        ),
+        PerformanceProfile(
+            id = "preset_vulkan_lite",
+            name = "Vulkan Lite",
+            isBuiltIn = true,
+            renderDistanceChunks = 8,
+            maxFramerate = 60,
+            fov = 65f,
+            vsyncEnabled = false,
+            lowMemoryMode = false,
+            animationsEnabled = true,
+            rendererMode = RendererMode.VULKAN_SIMPLE,
+            fancyGraphics = false,
+            smoothLighting = false,
+            renderClouds = false,
+            fancySkies = false,
+            bubbleParticles = false,
+            msaaSamples = 1,
+            texelAa = false,
+            upscaling = false,
+            asyncTextureLoads = true,
+            maxDequeuedTexturesPerFrame = 12,
+            screenAnimations = true
         ),
         PerformanceProfile(
             id = "preset_balanced",
@@ -81,7 +161,18 @@ object PerformanceProfileStore {
                         animationsEnabled = obj.optBoolean("animationsEnabled", true),
                         rendererMode = runCatching {
                             RendererMode.valueOf(obj.optString("rendererMode", "AUTO"))
-                        }.getOrDefault(RendererMode.AUTO)
+                        }.getOrDefault(RendererMode.AUTO),
+                        fancyGraphics = obj.optBoolean("fancyGraphics", true),
+                        smoothLighting = obj.optBoolean("smoothLighting", true),
+                        renderClouds = obj.optBoolean("renderClouds", true),
+                        fancySkies = obj.optBoolean("fancySkies", true),
+                        bubbleParticles = obj.optBoolean("bubbleParticles", false),
+                        msaaSamples = obj.optInt("msaaSamples", 1).coerceIn(1, 4),
+                        texelAa = obj.optBoolean("texelAa", false),
+                        upscaling = obj.optBoolean("upscaling", false),
+                        asyncTextureLoads = obj.optBoolean("asyncTextureLoads", true),
+                        maxDequeuedTexturesPerFrame = obj.optInt("maxDequeuedTexturesPerFrame", 16).coerceIn(2, 32),
+                        screenAnimations = obj.optBoolean("screenAnimations", true)
                     )
                 )
             }
@@ -122,6 +213,17 @@ object PerformanceProfileStore {
                         .put("lowMemoryMode", p.lowMemoryMode)
                         .put("animationsEnabled", p.animationsEnabled)
                         .put("rendererMode", p.rendererMode.name)
+                        .put("fancyGraphics", p.fancyGraphics)
+                        .put("smoothLighting", p.smoothLighting)
+                        .put("renderClouds", p.renderClouds)
+                        .put("fancySkies", p.fancySkies)
+                        .put("bubbleParticles", p.bubbleParticles)
+                        .put("msaaSamples", p.msaaSamples)
+                        .put("texelAa", p.texelAa)
+                        .put("upscaling", p.upscaling)
+                        .put("asyncTextureLoads", p.asyncTextureLoads)
+                        .put("maxDequeuedTexturesPerFrame", p.maxDequeuedTexturesPerFrame)
+                        .put("screenAnimations", p.screenAnimations)
                 )
             }
             val target = file(context)

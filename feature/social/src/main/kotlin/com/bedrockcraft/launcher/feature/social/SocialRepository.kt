@@ -21,11 +21,6 @@ import com.bedrockcraft.launcher.core.network.RegisterRequestDto
 import com.bedrockcraft.launcher.core.network.SendMessageBodyDto
 import com.bedrockcraft.launcher.core.network.UpdateProfileRequestDto
 import com.bedrockcraft.launcher.core.network.VoiceRoomDto
-import com.bedrockcraft.launcher.feature.voice.SignalingEvent
-import com.bedrockcraft.launcher.feature.voice.VoiceEngine
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -33,19 +28,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
-import java.util.UUID
 
 /**
- * Coordinates server-backed Voice Rooms, Friends, Invites, Groups, Direct Messages,
- * and Notifications with local Room caching and live WebSocket signaling updates.
+ * Coordinates local Room-cached social data (friends, messages, notifications)
+ * and optional legacy backend calls without requiring the removed voice signaling engine.
  */
 class SocialRepository(
     private val settingsRepo: SettingsRepository,
-    private val socialDao: SocialDao,
-    private val voiceEngine: VoiceEngine
+    private val socialDao: SocialDao
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _rooms = MutableStateFlow<List<VoiceRoom>>(emptyList())
     val rooms: StateFlow<List<VoiceRoom>> = _rooms.asStateFlow()
@@ -92,106 +83,6 @@ class SocialRepository(
     }
 
     val unreadCount: Flow<Int> = socialDao.observeUnreadCount()
-
-    init {
-        scope.launch {
-            voiceEngine.events.collect { event ->
-                val me = settingsRepo.userProfileFlow.first()
-                when (event) {
-                    is SignalingEvent.DirectMessageReceived -> {
-                        val peerId = if (event.fromId == me.id) event.toId else event.fromId
-                        socialDao.upsertMessage(
-                            DirectMessageEntity(
-                                id = event.id.ifBlank { UUID.randomUUID().toString() },
-                                peerId = peerId,
-                                fromId = event.fromId,
-                                fromName = event.fromName,
-                                toId = event.toId,
-                                text = event.text,
-                                createdAt = event.createdAt
-                            )
-                        )
-                        if (event.fromId != me.id) {
-                            socialDao.upsertNotification(
-                                NotificationEntity(
-                                    id = "dm-${event.id}",
-                                    type = "direct_message",
-                                    title = event.fromName,
-                                    body = event.text,
-                                    payloadRoomId = null,
-                                    payloadPeerId = event.fromId,
-                                    isRead = false,
-                                    createdAt = event.createdAt
-                                )
-                            )
-                        }
-                    }
-                    is SignalingEvent.VoiceInviteReceived -> {
-                        socialDao.upsertNotification(
-                            NotificationEntity(
-                                id = "inv-${event.id}",
-                                type = "voice_invite",
-                                title = "Voice invite from ${event.fromName}",
-                                body = "Room: ${event.roomName} (${event.roomCode})",
-                                payloadRoomId = event.roomId,
-                                payloadPeerId = null,
-                                isRead = false,
-                                createdAt = System.currentTimeMillis()
-                            )
-                        )
-                    }
-                    is SignalingEvent.FriendRequestReceived -> {
-                        socialDao.upsertNotification(
-                            NotificationEntity(
-                                id = "fr-${event.friendshipId}",
-                                type = "friend_request",
-                                title = "Friend request",
-                                body = "${event.fromName} (${event.friendCode})",
-                                payloadRoomId = null,
-                                payloadPeerId = null,
-                                isRead = false,
-                                createdAt = System.currentTimeMillis()
-                            )
-                        )
-                        runCatching { refreshFriends() }
-                    }
-                    is SignalingEvent.FriendAccepted -> {
-                        socialDao.upsertNotification(
-                            NotificationEntity(
-                                id = "fa-${System.currentTimeMillis()}",
-                                type = "system",
-                                title = "Friend accepted",
-                                body = event.userName,
-                                payloadRoomId = null,
-                                payloadPeerId = null,
-                                isRead = false,
-                                createdAt = System.currentTimeMillis()
-                            )
-                        )
-                        runCatching { refreshFriends() }
-                    }
-                    is SignalingEvent.PresenceChanged -> {
-                        runCatching { refreshFriends() }
-                    }
-                    is SignalingEvent.GroupAdded -> {
-                        socialDao.upsertNotification(
-                            NotificationEntity(
-                                id = "grp-${event.groupId}",
-                                type = "system",
-                                title = "Added to group",
-                                body = event.groupName,
-                                payloadRoomId = null,
-                                payloadPeerId = null,
-                                isRead = false,
-                                createdAt = System.currentTimeMillis()
-                            )
-                        )
-                        runCatching { refreshGroups() }
-                    }
-                }
-            }
-        }
-    }
 
     fun observeMessages(peerId: String): Flow<List<DirectMessage>> =
         socialDao.observeMessages(peerId).map { list ->
@@ -269,7 +160,6 @@ class SocialRepository(
         refreshRooms()
         refreshFriends()
         refreshGroups()
-        voiceEngine.connectSignaling()
     }
 
     suspend fun refreshRooms(): Result<List<VoiceRoom>> = runCatching {
@@ -399,7 +289,6 @@ class SocialRepository(
     }
 
     suspend fun sendMessage(peerId: String, text: String): Result<Unit> = runCatching {
-        if (voiceEngine.sendDirectMessageWs(peerId, text)) return@runCatching
         val (api, auth) = authedApi()
         val res = api.sendMessage(auth, SendMessageBodyDto(peerId, text)).message
         socialDao.upsertMessage(

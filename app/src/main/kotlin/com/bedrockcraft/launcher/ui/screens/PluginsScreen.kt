@@ -5,8 +5,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,11 +17,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -30,26 +31,25 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
+import androidx.compose.material3.TabRowDefaults
+import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -62,8 +62,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -78,8 +80,15 @@ import com.bedrockcraft.launcher.core.model.LauncherPluginType
 import com.bedrockcraft.launcher.core.model.PluginCatalogItem
 import com.bedrockcraft.launcher.core.model.PluginPermission
 import com.bedrockcraft.launcher.core.model.SUPPORTED_PLUGIN_API_VERSION
-import com.bedrockcraft.launcher.ui.theme.BedrockColors
+import com.bedrockcraft.launcher.ui.components.ClientButton
+import com.bedrockcraft.launcher.ui.components.ClientButtonStyle
+import com.bedrockcraft.launcher.ui.theme.CornRadii
+import com.bedrockcraft.launcher.ui.theme.CornSpacing
+import com.bedrockcraft.launcher.ui.theme.CornTokens
 import java.util.UUID
+
+private fun colorToHexRgb(color: Color): String =
+    String.format("#%06X", 0xFFFFFF and color.toArgb())
 
 @Composable
 fun PluginsScreen(
@@ -98,97 +107,175 @@ fun PluginsScreen(
     var typeFilter by remember { mutableStateOf<LauncherPluginType?>(null) }
     var permPlugin by remember { mutableStateOf<InstalledPlugin?>(null) }
     var showErrorLog by remember { mutableStateOf(false) }
+    var showUrlImport by remember { mutableStateOf(false) }
+    var showJsonImport by remember { mutableStateOf(false) }
+    var pluginSearch by remember { mutableStateOf("") }
+    var installedFilter by remember { mutableStateOf<LauncherPluginType?>(null) }
+    var pendingExportPlugin by remember { mutableStateOf<InstalledPlugin?>(null) }
 
     val pluginPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.importPluginFromUri(uri)
     }
+    val pluginExportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        val target = pendingExportPlugin
+        pendingExportPlugin = null
+        if (uri != null && target != null) vm.exportCornPluginToUri(target.manifest, uri)
+    }
 
     val tabs = listOf("Installed", "Catalog", "Builder", "Themes", "SDK")
+    val enabledCount = remember(installed) { installed.count { it.enabled && !it.safeModeDisabled } }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(androidx.compose.ui.graphics.Color.Transparent)
+            .background(MaterialTheme.colorScheme.background)
     ) {
-        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        // Compact 48-52dp single-row top bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(horizontal = CornSpacing.md, vertical = CornSpacing.xs),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(CornSpacing.sm)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(stringResource(R.string.plugins_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        stringResource(R.string.plugins_subtitle),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(
-                        onClick = {
-                            vm.refreshPluginErrorLog()
-                            showErrorLog = true
-                        },
-                        shape = RoundedCornerShape(4.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                    ) {
-                        Text(if (errorLog.isNotBlank()) "Log (!)" else "Log", maxLines = 1, fontSize = 11.sp)
-                    }
-                    Button(
-                        onClick = { pluginPicker.launch(arrayOf("application/json", "*/*")) },
-                        shape = RoundedCornerShape(4.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                    ) {
-                        Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Import", maxLines = 1, fontSize = 11.sp)
-                    }
-                }
+                Text(
+                    stringResource(R.string.plugins_title),
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    "$enabledCount / ${installed.size}",
+                    style = TextStyle(fontSize = 12.sp, fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
             }
-            // Safe Mode bar
-            Surface(
-                shape = RoundedCornerShape(4.dp),
-                color = if (safeMode) BedrockColors.Warning.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surface,
-                border = BorderStroke(0.75.dp, if (safeMode) BedrockColors.Warning else MaterialTheme.colorScheme.outline)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            if (safeMode) "Безопасный режим активен (плагины выключены)" else "Безопасный режим (без плагинов)",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            "Отключает темы и расширения при сбоях, без удаления файлов.",
-                            fontSize = 9.5.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(checked = safeMode, onCheckedChange = { vm.setPluginSafeMode(it) })
-                }
-            }
-            OutlinedButton(
-                onClick = onOpenInGameControls,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(4.dp)
-            ) {
-                Icon(Icons.Rounded.SportsEsports, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.open_ingame_editor), fontWeight = FontWeight.Medium, fontSize = 12.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(CornSpacing.xs)) {
+                ClientButton(
+                    text = if (errorLog.isNotBlank()) "Log!" else "Log",
+                    style = if (errorLog.isNotBlank()) ClientButtonStyle.DANGER else ClientButtonStyle.SECONDARY,
+                    onClick = {
+                        vm.refreshPluginErrorLog()
+                        showErrorLog = true
+                    },
+                    heightDp = 32
+                )
+                ClientButton(
+                    text = "URL",
+                    icon = Icons.Rounded.Link,
+                    style = ClientButtonStyle.SECONDARY,
+                    onClick = { showUrlImport = true },
+                    heightDp = 32
+                )
+                ClientButton(
+                    text = "JSON",
+                    icon = Icons.Rounded.Code,
+                    style = ClientButtonStyle.SECONDARY,
+                    onClick = { showJsonImport = true },
+                    heightDp = 32
+                )
+                ClientButton(
+                    text = "File",
+                    icon = Icons.Rounded.FileUpload,
+                    style = ClientButtonStyle.PRIMARY,
+                    onClick = { pluginPicker.launch(arrayOf("application/json", "*/*")) },
+                    heightDp = 32
+                )
             }
         }
+        HorizontalDivider(thickness = CornTokens.BorderWidth, color = MaterialTheme.colorScheme.outlineVariant)
 
-        TabRow(selectedTabIndex = tabIndex, containerColor = MaterialTheme.colorScheme.surface) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = CornSpacing.md, vertical = CornSpacing.sm),
+            verticalArrangement = Arrangement.spacedBy(CornSpacing.sm)
+        ) {
+            // Safe Mode bar: flat surface + full 1dp border (error color when active, neutral otherwise)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(CornRadii.control))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(
+                        CornTokens.BorderWidth,
+                        if (safeMode) CornTokens.StatusError else MaterialTheme.colorScheme.outline,
+                        RoundedCornerShape(CornRadii.control)
+                    )
+                    .padding(horizontal = CornSpacing.md, vertical = CornSpacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = CornSpacing.sm)) {
+                    Text(
+                        if (safeMode) "Безопасный режим активен" else "Безопасный режим",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = if (safeMode) CornTokens.StatusError else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        "Отключает темы и расширения без удаления файлов",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Switch(checked = safeMode, onCheckedChange = { vm.setPluginSafeMode(it) })
+            }
+
+            ClientButton(
+                text = stringResource(R.string.open_ingame_editor),
+                icon = Icons.Rounded.SportsEsports,
+                style = ClientButtonStyle.SECONDARY,
+                onClick = onOpenInGameControls,
+                modifier = Modifier.fillMaxWidth(),
+                heightDp = 36
+            )
+        }
+
+        TabRow(
+            selectedTabIndex = tabIndex,
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            indicator = { tabPositions ->
+                TabRowDefaults.SecondaryIndicator(
+                    modifier = Modifier.tabIndicatorOffset(tabPositions[tabIndex]),
+                    height = 2.dp,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            },
+            divider = {
+                HorizontalDivider(thickness = CornTokens.BorderWidth, color = MaterialTheme.colorScheme.outlineVariant)
+            }
+        ) {
             tabs.forEachIndexed { idx, title ->
                 Tab(
                     selected = tabIndex == idx,
                     onClick = { tabIndex = idx },
-                    text = { Text(title, maxLines = 1, fontSize = 11.sp) }
+                    text = {
+                        Text(
+                            title,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            fontSize = 12.sp,
+                            fontWeight = if (tabIndex == idx) FontWeight.Medium else FontWeight.Normal,
+                            color = if (tabIndex == idx) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 )
             }
         }
@@ -196,8 +283,16 @@ fun PluginsScreen(
         when (tabIndex) {
             0 -> InstalledPluginsTab(
                 installed = installed,
+                searchQuery = pluginSearch,
+                onSearchChange = { pluginSearch = it },
+                typeFilter = installedFilter,
+                onTypeFilter = { installedFilter = it },
                 onToggle = { p, en -> vm.togglePlugin(p.manifest.id, en) },
                 onPermissions = { permPlugin = it },
+                onExport = { p ->
+                    pendingExportPlugin = p
+                    pluginExportPicker.launch("${p.manifest.id}.cornplug")
+                },
                 onUninstall = { vm.uninstallPlugin(it.manifest.id) }
             )
             1 -> CatalogPluginsTab(
@@ -237,25 +332,32 @@ fun PluginsScreen(
     if (showErrorLog) {
         AlertDialog(
             onDismissRequest = { showErrorLog = false },
-            title = { Text("Журнал ошибок плагинов", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) },
+            shape = RoundedCornerShape(CornRadii.container),
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("Журнал ошибок плагинов", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(CornSpacing.sm)) {
                     if (errorLog.isBlank()) {
-                        Text("Ошибок не зафиксировано.", style = MaterialTheme.typography.bodySmall)
+                        Text("Ошибок не зафиксировано.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(220.dp)
-                                .background(MaterialTheme.colorScheme.background, RoundedCornerShape(4.dp))
-                                .padding(8.dp)
+                                .clip(RoundedCornerShape(CornRadii.badge))
+                                .background(MaterialTheme.colorScheme.background)
+                                .border(CornTokens.BorderWidth, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(CornRadii.badge))
+                                .padding(CornSpacing.sm)
                         ) {
                             LazyColumn {
                                 item {
                                     Text(
                                         errorLog.takeLast(4000),
-                                        fontSize = 10.sp,
-                                        fontFamily = FontFamily.Monospace,
+                                        style = TextStyle(
+                                            fontSize = 11.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontFeatureSettings = "tnum"
+                                        ),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
@@ -265,17 +367,131 @@ fun PluginsScreen(
                 }
             },
             confirmButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(CornSpacing.sm)) {
                     if (errorLog.isNotBlank()) {
                         TextButton(onClick = {
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             cm.setPrimaryClip(ClipData.newPlainText("CornPluginErrors", errorLog))
                             vm.emitMessage("Лог скопирован")
                         }) { Text("Copy") }
-                        TextButton(onClick = { vm.clearPluginErrorLog() }) { Text("Clear") }
+                        TextButton(onClick = { vm.clearPluginErrorLog() }) { Text("Clear", color = CornTokens.StatusError) }
                     }
-                    Button(onClick = { showErrorLog = false }) { Text(stringResource(R.string.close)) }
+                    ClientButton(
+                        text = stringResource(R.string.close),
+                        style = ClientButtonStyle.PRIMARY,
+                        onClick = { showErrorLog = false },
+                        heightDp = 34
+                    )
                 }
+            }
+        )
+    }
+
+    if (showUrlImport) {
+        var urlText by remember { mutableStateOf("") }
+        var busy by remember { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { if (!busy) showUrlImport = false },
+            shape = RoundedCornerShape(CornRadii.container),
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("Импорт .cornplug по HTTPS", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(CornSpacing.sm)) {
+                    Text(
+                        "Укажите прямую HTTPS-ссылку на файл .cornplug или JSON-манифест (макс. 256 KB). Плагины импортируются выключенными до выдачи разрешений.",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = urlText,
+                        onValueChange = { urlText = it.take(512) },
+                        label = { Text("https://raw.githubusercontent.com/...") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(CornRadii.control),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                ClientButton(
+                    text = if (busy) "Загрузка..." else "Скачать",
+                    style = ClientButtonStyle.PRIMARY,
+                    enabled = !busy && urlText.trim().startsWith("https://"),
+                    onClick = {
+                        busy = true
+                        vm.importPluginFromUrl(urlText.trim()) {
+                            busy = false
+                            showUrlImport = false
+                            tabIndex = 0
+                        }
+                    },
+                    heightDp = 34
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { showUrlImport = false }, enabled = !busy) { Text("Отмена") }
+            }
+        )
+    }
+
+    if (showJsonImport) {
+        var rawJson by remember { mutableStateOf("") }
+        val previewValid = remember(rawJson) {
+            val trimmed = rawJson.trimStart('﻿').trim()
+            if (trimmed.isBlank()) null
+            else runCatching {
+                val parsed = com.google.gson.Gson().fromJson(trimmed, com.bedrockcraft.launcher.core.model.PluginManifest::class.java)
+                    ?: throw IllegalArgumentException("Неверный JSON")
+                com.bedrockcraft.launcher.core.common.PluginStore.validateManifest(parsed).getOrThrow()
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { showJsonImport = false },
+            shape = RoundedCornerShape(CornRadii.container),
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("Вставить JSON плагина", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(CornSpacing.sm)) {
+                    OutlinedTextField(
+                        value = rawJson,
+                        onValueChange = { rawJson = it.take(26000) },
+                        label = { Text("""{ "id": "...", "apiVersion": 1, ... }""") },
+                        minLines = 5,
+                        maxLines = 9,
+                        shape = RoundedCornerShape(CornRadii.control),
+                        textStyle = TextStyle(fontSize = 11.sp, fontFamily = FontFamily.Monospace),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (previewValid != null) {
+                        Text(
+                            text = if (previewValid.isSuccess) {
+                                val m = previewValid.getOrThrow()
+                                "Готово: ${m.name} v${m.version} (${m.type.name})"
+                            } else {
+                                "Ошибка: ${previewValid.exceptionOrNull()?.message}"
+                            },
+                            fontSize = 12.sp,
+                            color = if (previewValid.isSuccess) CornTokens.StatusSuccess else CornTokens.StatusError
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                ClientButton(
+                    text = "Установить",
+                    style = ClientButtonStyle.PRIMARY,
+                    enabled = previewValid?.isSuccess == true,
+                    onClick = {
+                        vm.importPluginFromJson(rawJson) {
+                            showJsonImport = false
+                            tabIndex = 0
+                        }
+                    },
+                    heightDp = 34
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { showJsonImport = false }) { Text("Отмена") }
             }
         )
     }
@@ -284,36 +500,46 @@ fun PluginsScreen(
         val fresh = installed.firstOrNull { it.manifest.id == current.manifest.id } ?: current
         AlertDialog(
             onDismissRequest = { permPlugin = null },
-            title = { Text("Permissions: ${fresh.manifest.name}") },
+            shape = RoundedCornerShape(CornRadii.container),
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("Permissions: ${fresh.manifest.name}", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(CornSpacing.sm)) {
                     Text(
-                        "Corn Plugins (.cornplug) — декларативный JSON без выполнения произвольного кода. Выдавайте только нужные разрешения.",
-                        style = MaterialTheme.typography.bodySmall,
+                        "Corn Plugins (.cornplug) — декларативный JSON без произвольного кода.",
+                        fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     if (fresh.manifest.permissions.isEmpty()) {
-                        Text("No special permissions declared.", style = MaterialTheme.typography.bodySmall)
+                        Text("No special permissions declared.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
                         fresh.manifest.permissions.forEach { perm ->
                             val granted = perm in fresh.grantedPermissions
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(perm.name.replace('_', ' '), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                                Switch(
-                                    checked = granted,
-                                    onCheckedChange = { vm.setPluginPermission(fresh.manifest.id, perm, it) }
-                                )
+                            Column {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(perm.name.replace('_', ' '), fontSize = 14.sp, modifier = Modifier.weight(1f))
+                                    Switch(
+                                        checked = granted,
+                                        onCheckedChange = { vm.setPluginPermission(fresh.manifest.id, perm, it) }
+                                    )
+                                }
+                                HorizontalDivider(thickness = CornTokens.BorderWidth, color = MaterialTheme.colorScheme.outlineVariant)
                             }
                         }
                     }
                 }
             },
             confirmButton = {
-                Button(onClick = { permPlugin = null }) { Text(stringResource(R.string.close)) }
+                ClientButton(
+                    text = stringResource(R.string.close),
+                    style = ClientButtonStyle.PRIMARY,
+                    onClick = { permPlugin = null },
+                    heightDp = 34
+                )
             }
         )
     }
@@ -322,70 +548,221 @@ fun PluginsScreen(
 @Composable
 private fun InstalledPluginsTab(
     installed: List<InstalledPlugin>,
+    searchQuery: String,
+    onSearchChange: (String) -> Unit,
+    typeFilter: LauncherPluginType?,
+    onTypeFilter: (LauncherPluginType?) -> Unit,
     onToggle: (InstalledPlugin, Boolean) -> Unit,
     onPermissions: (InstalledPlugin) -> Unit,
+    onExport: (InstalledPlugin) -> Unit,
     onUninstall: (InstalledPlugin) -> Unit
 ) {
+    val filtered = remember(installed, searchQuery, typeFilter) {
+        installed.filter { p ->
+            val matchType = typeFilter == null || p.manifest.type == typeFilter
+            val q = searchQuery.trim()
+            val matchQuery = q.isBlank() ||
+                p.manifest.name.contains(q, ignoreCase = true) ||
+                p.manifest.id.contains(q, ignoreCase = true) ||
+                p.manifest.author.contains(q, ignoreCase = true)
+            matchType && matchQuery
+        }
+    }
     if (installed.isEmpty()) {
-        Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(CornSpacing.lg),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Icon(
+                Icons.Rounded.Extension,
+                contentDescription = null,
+                tint = CornTokens.NeutralDarkMuted,
+                modifier = Modifier.size(24.dp)
+            )
+            Spacer(Modifier.height(CornSpacing.sm))
             Text(
-                "No launcher plugins installed yet. Open the Catalog tab or Import a .cornplug file.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium
+                "Плагины не установлены",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(Modifier.height(CornSpacing.xs))
+            Text(
+                "Откройте вкладку Catalog или импортируйте .cornplug",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         return
     }
-    LazyColumn(
-        contentPadding = PaddingValues(10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        items(installed, key = { it.manifest.id }) { p ->
-            val accent = runCatching { Color(android.graphics.Color.parseColor(p.manifest.iconHex)) }.getOrDefault(BedrockColors.Teal)
-            Card(
-                shape = RoundedCornerShape(4.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+    Column(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(horizontal = CornSpacing.md, vertical = CornSpacing.sm),
+            verticalArrangement = Arrangement.spacedBy(CornSpacing.xs)
+        ) {
+            com.bedrockcraft.launcher.ui.components.ClientSearchField(
+                value = searchQuery,
+                onValueChange = onSearchChange,
+                placeholder = "Поиск по названию, ID или автору...",
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(CornSpacing.xs)
             ) {
-                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Box(
-                            modifier = Modifier.size(40.dp).clip(RoundedCornerShape(4.dp)).background(accent.copy(alpha = 0.2f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Rounded.Extension, contentDescription = null, tint = accent)
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(p.manifest.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                "${p.manifest.type.name} • v${p.manifest.version} • API v${p.manifest.apiVersion} • ${p.manifest.author}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(checked = p.enabled, onCheckedChange = { onToggle(p, it) }, enabled = p.isCompatible)
-                    }
-                    Text(p.manifest.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (!p.isCompatible) {
-                        Text(
-                            "Incompatible API v${p.manifest.apiVersion} (requires v$SUPPORTED_PLUGIN_API_VERSION).",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = BedrockColors.Danger
+                ClientButton(
+                    text = "Все (${installed.size})",
+                    style = if (typeFilter == null) ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY,
+                    onClick = { onTypeFilter(null) },
+                    heightDp = 30
+                )
+                LauncherPluginType.entries.forEach { t ->
+                    val cnt = installed.count { it.manifest.type == t }
+                    if (cnt > 0 || typeFilter == t) {
+                        ClientButton(
+                            text = "${t.name} ($cnt)",
+                            style = if (typeFilter == t) ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY,
+                            onClick = { onTypeFilter(t) },
+                            heightDp = 30
                         )
                     }
-                    p.lastError?.let { err ->
-                        Text("Safe-mode error: $err", style = MaterialTheme.typography.labelSmall, color = BedrockColors.Warning)
+                }
+            }
+        }
+        HorizontalDivider(thickness = CornTokens.BorderWidth, color = MaterialTheme.colorScheme.outlineVariant)
+        if (filtered.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize().padding(CornSpacing.lg), contentAlignment = Alignment.Center) {
+                Text("Ничего не найдено", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else {
+            LazyColumn(
+                contentPadding = PaddingValues(vertical = CornSpacing.sm)
+            ) {
+                itemsIndexed(filtered, key = { _, p -> p.manifest.id }) { index, p ->
+                    val isFirst = index == 0
+                    val isLast = index == filtered.lastIndex
+            if (isFirst) {
+                HorizontalDivider(thickness = CornTokens.BorderWidth, color = MaterialTheme.colorScheme.outline)
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surface)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .padding(horizontal = CornSpacing.md, vertical = CornSpacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(CornSpacing.md)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(CornRadii.badge))
+                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Rounded.Extension,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        OutlinedButton(onClick = { onPermissions(p) }, shape = RoundedCornerShape(4.dp)) {
-                            Icon(Icons.Rounded.Security, contentDescription = null, modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Permissions (${p.grantedPermissions.size}/${p.manifest.permissions.size})")
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(CornSpacing.sm)
+                        ) {
+                            Text(
+                                p.manifest.name,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            Text(
+                                "v${p.manifest.version}",
+                                style = TextStyle(fontSize = 12.sp, fontFeatureSettings = "tnum"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
                         }
-                        IconButton(onClick = { onUninstall(p) }) {
-                            Icon(Icons.Rounded.Delete, contentDescription = "Uninstall", tint = BedrockColors.Danger)
+                        val metaColor = when {
+                            !p.isCompatible || p.lastError != null -> CornTokens.StatusError
+                            else -> CornTokens.NeutralDarkMuted
+                        }
+                        val metaText = when {
+                            !p.isCompatible -> "API v${p.manifest.apiVersion} несовместим (нужен v$SUPPORTED_PLUGIN_API_VERSION)"
+                            p.lastError != null -> "Ошибка: ${p.lastError}"
+                            else -> "${p.manifest.type.name} · API v${p.manifest.apiVersion} · ${p.manifest.author}"
+                        }
+                        Text(
+                            metaText,
+                            style = TextStyle(fontSize = 12.sp, fontFeatureSettings = "tnum"),
+                            color = metaColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Switch(checked = p.enabled, onCheckedChange = { onToggle(p, it) }, enabled = p.isCompatible)
+                }
+                if (p.manifest.description.isNotBlank()) {
+                    Text(
+                        p.manifest.description,
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = CornSpacing.md)
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = CornSpacing.md, vertical = CornSpacing.sm),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ClientButton(
+                        text = "Permissions (${p.grantedPermissions.size}/${p.manifest.permissions.size})",
+                        icon = Icons.Rounded.Security,
+                        style = ClientButtonStyle.SECONDARY,
+                        onClick = { onPermissions(p) },
+                        heightDp = 32
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(CornSpacing.xs), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { onExport(p) }, modifier = Modifier.size(32.dp)) {
+                            Icon(
+                                Icons.Rounded.FileDownload,
+                                contentDescription = "Export .cornplug",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        IconButton(onClick = { onUninstall(p) }, modifier = Modifier.size(32.dp)) {
+                            Icon(
+                                Icons.Rounded.Delete,
+                                contentDescription = "Uninstall",
+                                tint = CornTokens.StatusError,
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     }
+                }
+            }
+            HorizontalDivider(
+                thickness = CornTokens.BorderWidth,
+                color = if (isLast) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.outlineVariant
+            )
                 }
             }
         }
@@ -405,59 +782,118 @@ private fun CatalogPluginsTab(
     }
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = CornSpacing.md, vertical = CornSpacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(CornSpacing.sm)
         ) {
-            FilterChip(selected = typeFilter == null, onClick = { onTypeFilter(null) }, label = { Text("All") })
+            ClientButton(
+                text = "All",
+                style = if (typeFilter == null) ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY,
+                onClick = { onTypeFilter(null) },
+                heightDp = 32
+            )
             LauncherPluginType.entries.forEach { t ->
-                FilterChip(selected = typeFilter == t, onClick = { onTypeFilter(t) }, label = { Text(t.name) })
+                ClientButton(
+                    text = t.name,
+                    style = if (typeFilter == t) ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY,
+                    onClick = { onTypeFilter(t) },
+                    heightDp = 32
+                )
             }
         }
         LazyColumn(
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            contentPadding = PaddingValues(vertical = CornSpacing.xs)
         ) {
-            items(filtered, key = { it.manifest.id }) { item ->
+            itemsIndexed(filtered, key = { _, item -> item.manifest.id }) { index, item ->
                 val isInstalled = item.manifest.id in installedIds
-                val accent = runCatching { Color(android.graphics.Color.parseColor(item.manifest.iconHex)) }.getOrDefault(BedrockColors.EmeraldBright)
-                Card(
-                    shape = RoundedCornerShape(4.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                val isFirst = index == 0
+                val isLast = index == filtered.lastIndex
+                if (isFirst) {
+                    HorizontalDivider(thickness = CornTokens.BorderWidth, color = MaterialTheme.colorScheme.outline)
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surface)
+                        .padding(horizontal = CornSpacing.md, vertical = CornSpacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(CornSpacing.xs)
                 ) {
-                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Box(
-                                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(4.dp)).background(accent.copy(alpha = 0.2f)),
-                                contentAlignment = Alignment.Center
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(CornSpacing.md)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(RoundedCornerShape(CornRadii.badge))
+                                .background(MaterialTheme.colorScheme.surfaceVariant),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Rounded.Widgets,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(CornSpacing.sm)
                             ) {
-                                Icon(Icons.Rounded.Widgets, contentDescription = null, tint = accent)
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(item.manifest.name, style = MaterialTheme.typography.titleSmall)
                                 Text(
-                                    "${item.manifest.type.name} • v${item.manifest.version} • ${item.sizeLabel}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    item.manifest.name,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                Text(
+                                    "v${item.manifest.version}",
+                                    style = TextStyle(fontSize = 12.sp, fontFeatureSettings = "tnum"),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
                                 )
                             }
-                            Button(
-                                onClick = { onInstall(item) },
-                                shape = RoundedCornerShape(4.dp)
-                            ) {
-                                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(15.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(if (isInstalled) "Reinstall" else "Install")
-                            }
+                            Text(
+                                "${item.manifest.type.name} · ${item.sizeLabel}",
+                                style = TextStyle(fontSize = 12.sp, fontFeatureSettings = "tnum"),
+                                color = CornTokens.NeutralDarkMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                        Text(item.manifest.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(
-                            "Permissions: ${item.manifest.permissions.joinToString { it.name.replace('_', ' ') }.ifBlank { "none" }}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.secondary
+                        ClientButton(
+                            text = if (isInstalled) "Reinstall" else "Install",
+                            icon = Icons.Rounded.Download,
+                            style = if (isInstalled) ClientButtonStyle.SECONDARY else ClientButtonStyle.PRIMARY,
+                            onClick = { onInstall(item) },
+                            heightDp = 32
                         )
                     }
+                    Text(
+                        item.manifest.description,
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        "Permissions: ${item.manifest.permissions.joinToString { it.name.replace('_', ' ') }.ifBlank { "none" }}",
+                        fontSize = 12.sp,
+                        color = CornTokens.NeutralDarkMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
+                HorizontalDivider(
+                    thickness = CornTokens.BorderWidth,
+                    color = if (isLast) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.outlineVariant
+                )
             }
         }
     }
@@ -473,135 +909,175 @@ private fun CustomThemeBuilderTab(
     onExportJson: (CustomThemeTokens) -> Unit
 ) {
     var name by remember { mutableStateOf("My Custom Theme") }
-    var primaryHex by remember { mutableStateOf("#D49B35") }
-    var secondaryHex by remember { mutableStateOf("#9AA0A6") }
-    var bgHex by remember { mutableStateOf("#0F1012") }
-    var surfaceHex by remember { mutableStateOf("#17191C") }
+    var primaryHex by remember { mutableStateOf(colorToHexRgb(CornTokens.Amber)) }
+    var secondaryHex by remember { mutableStateOf(colorToHexRgb(CornTokens.NeutralDarkSecondary)) }
+    var bgHex by remember { mutableStateOf(colorToHexRgb(CornTokens.NeutralDarkBg)) }
+    var surfaceHex by remember { mutableStateOf(colorToHexRgb(CornTokens.NeutralDarkSurface)) }
     var radius by remember { mutableStateOf(10f) }
     var isDark by remember { mutableStateOf(true) }
 
-    val presets = listOf(
-        Triple("Corn Amber", "#D49B35", "#9AA0A6"),
-        Triple("Neutral Slate", "#9AA0A6", "#6E747E"),
-        Triple("Crimson", "#C95B5B", "#9AA0A6"),
-        Triple("Sage", "#4FA36B", "#9AA0A6"),
-        Triple("Ochre", "#C9923B", "#9AA0A6")
-    )
+    val presets = remember {
+        listOf(
+            Triple("Corn Amber", colorToHexRgb(CornTokens.Amber), colorToHexRgb(CornTokens.NeutralDarkSecondary)),
+            Triple("Neutral Slate", colorToHexRgb(CornTokens.NeutralDarkSecondary), colorToHexRgb(CornTokens.NeutralDarkMuted)),
+            Triple("Crimson", colorToHexRgb(CornTokens.StatusError), colorToHexRgb(CornTokens.NeutralDarkSecondary)),
+            Triple("Sage", colorToHexRgb(CornTokens.StatusSuccess), colorToHexRgb(CornTokens.NeutralDarkSecondary)),
+            Triple("Ochre", colorToHexRgb(CornTokens.StatusWarning), colorToHexRgb(CornTokens.NeutralDarkSecondary))
+        )
+    }
 
     LazyColumn(
-        contentPadding = PaddingValues(10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        contentPadding = PaddingValues(CornSpacing.md),
+        verticalArrangement = Arrangement.spacedBy(CornSpacing.md)
     ) {
         item {
-            Card(
-                shape = RoundedCornerShape(4.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(CornRadii.container))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(CornTokens.BorderWidth, MaterialTheme.colorScheme.outline, RoundedCornerShape(CornRadii.container))
+                    .padding(CornSpacing.md),
+                verticalArrangement = Arrangement.spacedBy(CornSpacing.sm)
             ) {
-                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Rounded.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Text("Custom Theme Builder", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CornSpacing.sm)) {
+                    Icon(Icons.Rounded.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                    Text("Custom Theme Builder", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                }
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Theme Name") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(CornRadii.control),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(CornSpacing.sm)) {
+                    presets.forEach { (label, p, s) ->
+                        ClientButton(
+                            text = label,
+                            style = if (primaryHex.equals(p, true)) ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY,
+                            onClick = { primaryHex = p; secondaryHex = s },
+                            heightDp = 32
+                        )
                     }
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Theme Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        presets.forEach { (label, p, s) ->
-                            FilterChip(
-                                selected = primaryHex.equals(p, true),
-                                onClick = { primaryHex = p; secondaryHex = s },
-                                label = { Text(label) }
+                }
+                var activeColorSlot by remember { mutableStateOf(0) }
+                Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(CornSpacing.sm)) {
+                    listOf("Primary" to primaryHex, "Accent" to secondaryHex, "Background" to bgHex, "Surface" to surfaceHex).forEachIndexed { idx, (label, _) ->
+                        ClientButton(
+                            text = label,
+                            style = if (activeColorSlot == idx) ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY,
+                            onClick = { activeColorSlot = idx },
+                            heightDp = 32
+                        )
+                    }
+                }
+                when (activeColorSlot) {
+                    0 -> com.bedrockcraft.launcher.ui.components.VisualColorPicker("Primary Color", primaryHex, { primaryHex = it })
+                    1 -> com.bedrockcraft.launcher.ui.components.VisualColorPicker("Accent Color", secondaryHex, { secondaryHex = it })
+                    2 -> com.bedrockcraft.launcher.ui.components.VisualColorPicker("Background Color", bgHex, { bgHex = it })
+                    else -> com.bedrockcraft.launcher.ui.components.VisualColorPicker("Surface Color", surfaceHex, { surfaceHex = it })
+                }
+                Text(
+                    "Corner Radius: ${radius.toInt()} dp",
+                    style = TextStyle(fontSize = 12.sp, fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Slider(value = radius, onValueChange = { radius = it }, valueRange = 4f..24f)
+                Row(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Dark Mode Palette", fontSize = 14.sp)
+                    Switch(checked = isDark, onCheckedChange = { isDark = it })
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CornSpacing.sm)) {
+                    ClientButton(
+                        text = "Reset Default",
+                        style = ClientButtonStyle.SECONDARY,
+                        onClick = { onApply(null) },
+                        modifier = Modifier.weight(1f),
+                        heightDp = 36
+                    )
+                    ClientButton(
+                        text = "Save & Apply",
+                        style = ClientButtonStyle.PRIMARY,
+                        onClick = {
+                            val theme = CustomThemeTokens(
+                                id = "user_${UUID.randomUUID().toString().take(8)}",
+                                name = name.trim().ifBlank { "Custom Theme" },
+                                primaryHex = primaryHex,
+                                secondaryHex = secondaryHex,
+                                bgHex = bgHex,
+                                surfaceHex = surfaceHex,
+                                surfaceHighHex = colorToHexRgb(if (isDark) CornTokens.NeutralDarkSurfaceHigh else CornTokens.NeutralLightSurfaceHigh),
+                                textHex = colorToHexRgb(if (isDark) CornTokens.NeutralDarkText else CornTokens.NeutralLightText),
+                                mutedTextHex = colorToHexRgb(if (isDark) CornTokens.NeutralDarkSecondary else CornTokens.NeutralLightMuted),
+                                outlineHex = colorToHexRgb(if (isDark) CornTokens.NeutralDarkOutline else CornTokens.NeutralLightOutline),
+                                cornerRadiusDp = radius.toInt(),
+                                isDark = isDark
                             )
-                        }
-                    }
-                    var activeColorSlot by remember { mutableStateOf(0) }
-                    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("Primary" to primaryHex, "Accent" to secondaryHex, "Background" to bgHex, "Surface" to surfaceHex).forEachIndexed { idx, (label, hex) ->
-                            FilterChip(
-                                selected = activeColorSlot == idx,
-                                onClick = { activeColorSlot = idx },
-                                label = { Text(label, fontSize = 11.sp) },
-                                leadingIcon = {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(12.dp)
-                                            .clip(RoundedCornerShape(2.dp))
-                                            .background(com.bedrockcraft.launcher.ui.components.hexToColorSafe(hex))
-                                    )
-                                }
-                            )
-                        }
-                    }
-                    when (activeColorSlot) {
-                        0 -> com.bedrockcraft.launcher.ui.components.VisualColorPicker("Primary Color", primaryHex, { primaryHex = it })
-                        1 -> com.bedrockcraft.launcher.ui.components.VisualColorPicker("Accent Color", secondaryHex, { secondaryHex = it })
-                        2 -> com.bedrockcraft.launcher.ui.components.VisualColorPicker("Background Color", bgHex, { bgHex = it })
-                        else -> com.bedrockcraft.launcher.ui.components.VisualColorPicker("Surface Color", surfaceHex, { surfaceHex = it })
-                    }
-                    Text("Corner Radius: ${radius.toInt()} dp", style = MaterialTheme.typography.labelMedium)
-                    Slider(value = radius, onValueChange = { radius = it }, valueRange = 4f..24f)
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Dark Mode Palette", style = MaterialTheme.typography.bodyMedium)
-                        Switch(checked = isDark, onCheckedChange = { isDark = it })
-                    }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { onApply(null) }, modifier = Modifier.weight(1f)) { Text("Reset Default") }
-                        Button(
-                            onClick = {
-                                val theme = CustomThemeTokens(
-                                    id = "user_${UUID.randomUUID().toString().take(8)}",
-                                    name = name.trim().ifBlank { "Custom Theme" },
-                                    primaryHex = primaryHex,
-                                    secondaryHex = secondaryHex,
-                                    bgHex = bgHex,
-                                    surfaceHex = surfaceHex,
-                                    surfaceHighHex = if (isDark) "#20242A" else "#EBEEF1",
-                                    textHex = if (isDark) "#F1F3F5" else "#14171A",
-                                    mutedTextHex = if (isDark) "#949CA8" else "#5B6470",
-                                    outlineHex = if (isDark) "#2C323B" else "#D5DAE0",
-                                    cornerRadiusDp = radius.toInt(),
-                                    isDark = isDark
-                                )
-                                onSave(theme)
-                            },
-                            modifier = Modifier.weight(1.3f)
-                        ) { Text("Save & Apply") }
-                    }
+                            onSave(theme)
+                        },
+                        modifier = Modifier.weight(1.3f),
+                        heightDp = 36
+                    )
                 }
             }
         }
 
         if (customThemes.isNotEmpty()) {
-            item { Text("Saved Themes", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
-            items(customThemes, key = { it.id }) { theme ->
+            item {
+                Text(
+                    "Saved Themes",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            itemsIndexed(customThemes, key = { _, theme -> theme.id }) { index, theme ->
                 val isActive = activeThemeId == theme.id
-                Card(
-                    shape = MaterialTheme.shapes.medium,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(0.75.dp, if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(theme.name, style = MaterialTheme.typography.titleSmall)
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Box(modifier = Modifier.size(14.dp).clip(RoundedCornerShape(3.dp)).background(com.bedrockcraft.launcher.ui.components.hexToColorSafe(theme.primaryHex)))
-                                Box(modifier = Modifier.size(14.dp).clip(RoundedCornerShape(3.dp)).background(com.bedrockcraft.launcher.ui.components.hexToColorSafe(theme.secondaryHex)))
-                                Box(modifier = Modifier.size(14.dp).clip(RoundedCornerShape(3.dp)).background(com.bedrockcraft.launcher.ui.components.hexToColorSafe(theme.bgHex)))
-                                Text("${theme.cornerRadiusDp}dp", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                        IconButton(onClick = { onExportJson(theme) }) {
-                            Icon(Icons.Rounded.ContentCopy, contentDescription = "Export JSON")
-                        }
-                        IconButton(onClick = { onDelete(theme.id) }) {
-                            Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = BedrockColors.Danger)
-                        }
-                        Button(onClick = { onApply(theme.id) }) { Text(if (isActive) "Active" else "Apply") }
-                    }
+                if (index == 0) {
+                    HorizontalDivider(thickness = CornTokens.BorderWidth, color = MaterialTheme.colorScheme.outline)
                 }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .background(MaterialTheme.colorScheme.surface)
+                        .padding(horizontal = CornSpacing.md, vertical = CornSpacing.sm),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(CornSpacing.xs)) {
+                        Text(theme.name, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CornSpacing.xs)) {
+                            Box(modifier = Modifier.size(12.dp).clip(RoundedCornerShape(CornRadii.badge)).background(com.bedrockcraft.launcher.ui.components.hexToColorSafe(theme.primaryHex)))
+                            Box(modifier = Modifier.size(12.dp).clip(RoundedCornerShape(CornRadii.badge)).background(com.bedrockcraft.launcher.ui.components.hexToColorSafe(theme.secondaryHex)))
+                            Box(modifier = Modifier.size(12.dp).clip(RoundedCornerShape(CornRadii.badge)).background(com.bedrockcraft.launcher.ui.components.hexToColorSafe(theme.bgHex)))
+                            Text(
+                                "${theme.cornerRadiusDp}dp",
+                                style = TextStyle(fontSize = 12.sp, fontFeatureSettings = "tnum"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    IconButton(onClick = { onExportJson(theme) }, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = "Export JSON", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    IconButton(onClick = { onDelete(theme.id) }, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = CornTokens.StatusError, modifier = Modifier.size(18.dp))
+                    }
+                    Spacer(Modifier.width(CornSpacing.xs))
+                    ClientButton(
+                        text = if (isActive) "Active" else "Apply",
+                        style = if (isActive) ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY,
+                        onClick = { onApply(theme.id) },
+                        heightDp = 32
+                    )
+                }
+                HorizontalDivider(
+                    thickness = CornTokens.BorderWidth,
+                    color = if (index == customThemes.lastIndex) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.outlineVariant
+                )
             }
         }
     }
@@ -620,13 +1096,13 @@ private fun PluginSdkTab(onCopySample: (String) -> Unit) {
           "description": "Adds a Home shortcut widget, theme, and In-Game Menu actions.",
           "type": "WIDGET",
           "permissions": ["HOME_WIDGET", "QUICK_MENU", "THEME_OVERRIDE"],
-          "iconHex": "#E0A43B",
+          "iconHex": "${colorToHexRgb(CornTokens.Amber)}",
           "extraWidgets": [
             {
               "id": "w_corn_forge",
               "title": "Forge & Аддоны",
               "body": "Open Bedrock add-ons catalog.",
-              "accentHex": "#E0A43B",
+              "accentHex": "${colorToHexRgb(CornTokens.Amber)}",
               "targetRoute": "forge"
             }
           ],
@@ -637,44 +1113,57 @@ private fun PluginSdkTab(onCopySample: (String) -> Unit) {
         """.trimIndent()
     }
     LazyColumn(
-        contentPadding = PaddingValues(10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(CornSpacing.md),
+        verticalArrangement = Arrangement.spacedBy(CornSpacing.md)
     ) {
         item {
-            Card(
-                shape = RoundedCornerShape(4.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(CornRadii.container))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(CornTokens.BorderWidth, MaterialTheme.colorScheme.outline, RoundedCornerShape(CornRadii.container))
+                    .padding(CornSpacing.md),
+                verticalArrangement = Arrangement.spacedBy(CornSpacing.xs)
             ) {
-                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Rounded.Code, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Text("Plugin SDK • API v$SUPPORTED_PLUGIN_API_VERSION", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    }
-                    Text("• Format: .cornplug (declarative JSON, zero arbitrary DEX/native code).", style = MaterialTheme.typography.bodySmall)
-                    Text("• Sample file: samples/corn_demo.cornplug", style = MaterialTheme.typography.bodySmall)
-                    Text("• Types: UI, THEME, MENU, UTILITY, INTEGRATION, WIDGET", style = MaterialTheme.typography.bodySmall)
-                    Text("• Local imports start disabled until permissions are granted.", style = MaterialTheme.typography.bodySmall)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CornSpacing.sm)) {
+                    Icon(Icons.Rounded.Code, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                    Text(
+                        "Plugin SDK · API v$SUPPORTED_PLUGIN_API_VERSION",
+                        style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum")
+                    )
                 }
+                Text("Format: .cornplug (declarative JSON, zero arbitrary DEX/native code).", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Sample file: samples/corn_demo.cornplug", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Types: UI, THEME, MENU, UTILITY, INTEGRATION, WIDGET", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Local imports start disabled until permissions are granted.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         item {
-            Card(
-                shape = RoundedCornerShape(4.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(CornRadii.container))
+                    .background(MaterialTheme.colorScheme.background)
+                    .border(CornTokens.BorderWidth, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(CornRadii.container))
+                    .padding(CornSpacing.md),
+                verticalArrangement = Arrangement.spacedBy(CornSpacing.sm)
             ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Sample .cornplug", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                        OutlinedButton(onClick = { onCopySample(sampleJson) }) {
-                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Copy")
-                        }
-                    }
-                    Text(sampleJson, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Sample .cornplug", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    ClientButton(
+                        text = "Copy",
+                        icon = Icons.Rounded.ContentCopy,
+                        style = ClientButtonStyle.SECONDARY,
+                        onClick = { onCopySample(sampleJson) },
+                        heightDp = 32
+                    )
                 }
+                Text(
+                    sampleJson,
+                    style = TextStyle(fontSize = 11.sp, fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }
@@ -692,22 +1181,24 @@ private fun CornPluginBuilderTab(
     var description by remember { mutableStateOf("Мой пользовательский плагин .cornplug") }
     var pluginType by remember { mutableStateOf(LauncherPluginType.WIDGET) }
     var bannerText by remember { mutableStateOf("") }
-    var accentHex by remember { mutableStateOf("#D4A03E") }
+    var accentHex by remember { mutableStateOf(colorToHexRgb(CornTokens.Amber)) }
     var includeTheme by remember { mutableStateOf(false) }
     var themeName by remember { mutableStateOf("My Corn Theme") }
-    var bgHex by remember { mutableStateOf("#0E0F12") }
-    var surfaceHex by remember { mutableStateOf("#15171B") }
+    var bgHex by remember { mutableStateOf(colorToHexRgb(CornTokens.NeutralDarkBg)) }
+    var surfaceHex by remember { mutableStateOf(colorToHexRgb(CornTokens.NeutralDarkSurface)) }
     var widgetTitle by remember { mutableStateOf("") }
     var widgetBody by remember { mutableStateOf("") }
     var widgetRoute by remember { mutableStateOf("forge") }
     var actionResetCps by remember { mutableStateOf(false) }
     var actionTimer by remember { mutableStateOf(false) }
-    var actionMute by remember { mutableStateOf(false) }
+    var actionToggleHud by remember { mutableStateOf(false) }
+    var actionOpenPerf by remember { mutableStateOf(false) }
+    var actionOpenAppearance by remember { mutableStateOf(false) }
 
     val buildManifest: () -> com.bedrockcraft.launcher.core.model.PluginManifest = {
         val perms = mutableListOf<PluginPermission>()
         if (bannerText.isNotBlank() || widgetTitle.isNotBlank()) perms.add(PluginPermission.HOME_WIDGET)
-        if (actionResetCps || actionTimer || actionMute) perms.add(PluginPermission.QUICK_MENU)
+        if (actionResetCps || actionTimer || actionToggleHud || actionOpenPerf || actionOpenAppearance) perms.add(PluginPermission.QUICK_MENU)
         if (includeTheme) perms.add(PluginPermission.THEME_OVERRIDE)
         val widgets = if (widgetTitle.isNotBlank()) listOf(
             com.bedrockcraft.launcher.core.model.PluginWidgetSpec(
@@ -721,20 +1212,22 @@ private fun CornPluginBuilderTab(
         val actions = buildList {
             if (actionResetCps) add(com.bedrockcraft.launcher.core.model.PluginMenuActionSpec("qa_cps", "Reset CPS", "reset_cps"))
             if (actionTimer) add(com.bedrockcraft.launcher.core.model.PluginMenuActionSpec("qa_timer", "Timer Toggle", "toggle_timer"))
-            if (actionMute) add(com.bedrockcraft.launcher.core.model.PluginMenuActionSpec("qa_mute", "Toggle Mic", "toggle_mute"))
+            if (actionToggleHud) add(com.bedrockcraft.launcher.core.model.PluginMenuActionSpec("qa_hud", "Toggle HUD", "toggle_hud"))
+            if (actionOpenPerf) add(com.bedrockcraft.launcher.core.model.PluginMenuActionSpec("qa_perf", "Performance", "open_performance"))
+            if (actionOpenAppearance) add(com.bedrockcraft.launcher.core.model.PluginMenuActionSpec("qa_app", "Appearance", "open_appearance"))
         }
         val theme = if (includeTheme) CustomThemeTokens(
             id = id.trim().lowercase().replace(Regex("[^a-z0-9_-]"), "_").ifBlank { "custom_corn_theme" },
             name = themeName.trim().ifBlank { "Custom Corn Theme" },
             primaryHex = accentHex,
-            secondaryHex = "#8C93A0",
+            secondaryHex = colorToHexRgb(CornTokens.NeutralDarkSecondary),
             bgHex = bgHex,
             surfaceHex = surfaceHex,
             surfaceHighHex = surfaceHex,
-            textHex = "#E8EAEE",
-            mutedTextHex = "#969CA8",
-            outlineHex = "#262A32",
-            cornerRadiusDp = 6,
+            textHex = colorToHexRgb(CornTokens.NeutralDarkText),
+            mutedTextHex = colorToHexRgb(CornTokens.NeutralDarkSecondary),
+            outlineHex = colorToHexRgb(CornTokens.NeutralDarkOutline),
+            cornerRadiusDp = 8,
             isDark = true
         ) else null
         com.bedrockcraft.launcher.core.model.PluginManifest(
@@ -757,7 +1250,7 @@ private fun CornPluginBuilderTab(
     val currentValidation = remember(
         name, id, version, author, description, pluginType, bannerText, accentHex,
         includeTheme, themeName, bgHex, surfaceHex, widgetTitle, widgetBody, widgetRoute,
-        actionResetCps, actionTimer, actionMute
+        actionResetCps, actionTimer, actionToggleHud, actionOpenPerf, actionOpenAppearance
     ) {
         com.bedrockcraft.launcher.core.common.PluginStore.validateManifest(buildManifest())
     }
@@ -769,93 +1262,194 @@ private fun CornPluginBuilderTab(
     }
 
     LazyColumn(
-        contentPadding = PaddingValues(10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        contentPadding = PaddingValues(CornSpacing.md),
+        verticalArrangement = Arrangement.spacedBy(CornSpacing.sm)
     ) {
         item {
-            Card(
-                shape = RoundedCornerShape(4.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(CornRadii.container))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(CornTokens.BorderWidth, MaterialTheme.colorScheme.outline, RoundedCornerShape(CornRadii.container))
+                    .padding(CornSpacing.md),
+                verticalArrangement = Arrangement.spacedBy(CornSpacing.sm)
             ) {
-                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Конструктор .cornplug", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "Создайте, проверьте, установите или экспортируйте готовый плагин .cornplug прямо в лаунчере.",
-                        fontSize = 10.5.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                Text("Конструктор .cornplug", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(60) },
+                    label = { Text("Название") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(CornRadii.control),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(CornSpacing.sm)) {
+                    OutlinedTextField(
+                        value = id,
+                        onValueChange = { id = it.take(64) },
+                        label = { Text("ID (a-z0-9._-)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(CornRadii.control),
+                        modifier = Modifier.weight(1.4f)
                     )
-                    OutlinedTextField(value = name, onValueChange = { name = it.take(60) }, label = { Text("Название") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedTextField(value = id, onValueChange = { id = it.take(64) }, label = { Text("ID (a-z0-9._-)") }, singleLine = true, modifier = Modifier.weight(1.4f))
-                        OutlinedTextField(value = version, onValueChange = { version = it.take(16) }, label = { Text("Версия") }, singleLine = true, modifier = Modifier.weight(0.6f))
-                    }
-                    OutlinedTextField(value = author, onValueChange = { author = it.take(48) }, label = { Text("Автор") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = description, onValueChange = { description = it.take(240) }, label = { Text("Описание") }, maxLines = 2, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(
+                        value = version,
+                        onValueChange = { version = it.take(16) },
+                        label = { Text("Версия") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(CornRadii.control),
+                        modifier = Modifier.weight(0.6f)
+                    )
+                }
+                OutlinedTextField(
+                    value = author,
+                    onValueChange = { author = it.take(48) },
+                    label = { Text("Автор") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(CornRadii.control),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { description = it.take(240) },
+                    label = { Text("Описание") },
+                    maxLines = 2,
+                    shape = RoundedCornerShape(CornRadii.control),
+                    modifier = Modifier.fillMaxWidth()
+                )
 
-                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        LauncherPluginType.entries.forEach { t ->
-                            FilterChip(selected = pluginType == t, onClick = { pluginType = t }, label = { Text(t.name, fontSize = 10.sp) })
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(CornSpacing.xs)) {
+                    LauncherPluginType.entries.forEach { t ->
+                        ClientButton(
+                            text = t.name,
+                            style = if (pluginType == t) ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY,
+                            onClick = { pluginType = t },
+                            heightDp = 32
+                        )
+                    }
+                }
+
+                com.bedrockcraft.launcher.ui.components.VisualColorPicker("Цвет акцента / иконки", accentHex, { accentHex = it })
+
+                OutlinedTextField(
+                    value = bannerText,
+                    onValueChange = { bannerText = it.take(96) },
+                    label = { Text("Баннер на главной (необязательно)") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(CornRadii.control),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Включить тему плагина", fontSize = 14.sp)
+                    Switch(checked = includeTheme, onCheckedChange = { includeTheme = it })
+                }
+                if (includeTheme) {
+                    OutlinedTextField(
+                        value = themeName,
+                        onValueChange = { themeName = it.take(40) },
+                        label = { Text("Название темы") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(CornRadii.control),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    com.bedrockcraft.launcher.ui.components.VisualColorPicker("Фон темы", bgHex, { bgHex = it })
+                    com.bedrockcraft.launcher.ui.components.VisualColorPicker("Поверхность темы", surfaceHex, { surfaceHex = it })
+                }
+
+                OutlinedTextField(
+                    value = widgetTitle,
+                    onValueChange = { widgetTitle = it.take(48) },
+                    label = { Text("Виджет: заголовок (необязательно)") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(CornRadii.control),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (widgetTitle.isNotBlank()) {
+                    OutlinedTextField(
+                        value = widgetBody,
+                        onValueChange = { widgetBody = it.take(140) },
+                        label = { Text("Виджет: описание") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(CornRadii.control),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(CornSpacing.xs)) {
+                        listOf("forge", "versions", "addons", "performance", "appearance", "hud_editor", "virtual_keys", "worlds", "servers", "diagnostics", "settings").forEach { r ->
+                            ClientButton(
+                                text = r,
+                                style = if (widgetRoute == r) ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY,
+                                onClick = { widgetRoute = r },
+                                heightDp = 32
+                            )
                         }
                     }
+                }
 
-                    com.bedrockcraft.launcher.ui.components.VisualColorPicker("Цвет акцента / иконки", accentHex, { accentHex = it })
-
-                    OutlinedTextField(value = bannerText, onValueChange = { bannerText = it.take(96) }, label = { Text("Баннер на главной (необязательно)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Включить тему плагина", fontSize = 11.5.sp)
-                        Switch(checked = includeTheme, onCheckedChange = { includeTheme = it })
-                    }
-                    if (includeTheme) {
-                        OutlinedTextField(value = themeName, onValueChange = { themeName = it.take(40) }, label = { Text("Название темы") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        com.bedrockcraft.launcher.ui.components.VisualColorPicker("Фон темы", bgHex, { bgHex = it })
-                        com.bedrockcraft.launcher.ui.components.VisualColorPicker("Поверхность темы", surfaceHex, { surfaceHex = it })
-                    }
-
-                    OutlinedTextField(value = widgetTitle, onValueChange = { widgetTitle = it.take(48) }, label = { Text("Виджет: заголовок (необязательно)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    if (widgetTitle.isNotBlank()) {
-                        OutlinedTextField(value = widgetBody, onValueChange = { widgetBody = it.take(140) }, label = { Text("Виджет: описание") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            listOf("forge", "voice", "performance", "versions", "addons", "settings").forEach { r ->
-                                FilterChip(selected = widgetRoute == r, onClick = { widgetRoute = r }, label = { Text(r, fontSize = 10.sp) })
-                            }
-                        }
-                    }
-
-                    Text("Быстрые действия меню", fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        FilterChip(selected = actionResetCps, onClick = { actionResetCps = !actionResetCps }, label = { Text("Reset CPS", fontSize = 10.sp) })
-                        FilterChip(selected = actionTimer, onClick = { actionTimer = !actionTimer }, label = { Text("Timer", fontSize = 10.sp) })
-                        FilterChip(selected = actionMute, onClick = { actionMute = !actionMute }, label = { Text("Mute Mic", fontSize = 10.sp) })
-                    }
-
-                    Text(
-                        text = if (currentValidation.isSuccess) "Валидация пройдена (API v$SUPPORTED_PLUGIN_API_VERSION)"
-                        else "Ошибка: ${currentValidation.exceptionOrNull()?.message}",
-                        fontSize = 10.5.sp,
-                        color = if (currentValidation.isSuccess) MaterialTheme.colorScheme.primary else BedrockColors.Danger
+                Text("Быстрые действия меню", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(CornSpacing.xs)) {
+                    ClientButton(
+                        text = "Reset CPS",
+                        style = if (actionResetCps) ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY,
+                        onClick = { actionResetCps = !actionResetCps },
+                        heightDp = 32
                     )
+                    ClientButton(
+                        text = "Timer",
+                        style = if (actionTimer) ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY,
+                        onClick = { actionTimer = !actionTimer },
+                        heightDp = 32
+                    )
+                    ClientButton(
+                        text = "Toggle HUD",
+                        style = if (actionToggleHud) ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY,
+                        onClick = { actionToggleHud = !actionToggleHud },
+                        heightDp = 32
+                    )
+                    ClientButton(
+                        text = "Performance",
+                        style = if (actionOpenPerf) ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY,
+                        onClick = { actionOpenPerf = !actionOpenPerf },
+                        heightDp = 32
+                    )
+                    ClientButton(
+                        text = "Appearance",
+                        style = if (actionOpenAppearance) ClientButtonStyle.PRIMARY else ClientButtonStyle.SECONDARY,
+                        onClick = { actionOpenAppearance = !actionOpenAppearance },
+                        heightDp = 32
+                    )
+                }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        Button(
-                            onClick = {
-                                vm.buildAndInstallCornPlugin(buildManifest(), enableNow = true)
-                                onInstalled()
-                            },
-                            enabled = currentValidation.isSuccess,
-                            shape = RoundedCornerShape(4.dp),
-                            modifier = Modifier.weight(1f)
-                        ) { Text("Собрать и установить", maxLines = 1, fontSize = 11.sp) }
-                        OutlinedButton(
-                            onClick = {
-                                val fileId = id.trim().ifBlank { "custom_plugin" }.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-                                exportPicker.launch("$fileId.cornplug")
-                            },
-                            enabled = currentValidation.isSuccess,
-                            shape = RoundedCornerShape(4.dp)
-                        ) { Text("Экспорт .cornplug", maxLines = 1, fontSize = 11.sp) }
-                    }
+                Text(
+                    text = if (currentValidation.isSuccess) "Валидация пройдена (API v$SUPPORTED_PLUGIN_API_VERSION)"
+                    else "Ошибка: ${currentValidation.exceptionOrNull()?.message}",
+                    style = TextStyle(fontSize = 12.sp, fontFeatureSettings = "tnum"),
+                    color = if (currentValidation.isSuccess) CornTokens.StatusSuccess else CornTokens.StatusError
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(CornSpacing.sm), modifier = Modifier.fillMaxWidth()) {
+                    ClientButton(
+                        text = "Собрать и установить",
+                        style = ClientButtonStyle.PRIMARY,
+                        enabled = currentValidation.isSuccess,
+                        onClick = {
+                            vm.buildAndInstallCornPlugin(buildManifest(), enableNow = true)
+                            onInstalled()
+                        },
+                        modifier = Modifier.weight(1f),
+                        heightDp = 36
+                    )
+                    ClientButton(
+                        text = "Экспорт .cornplug",
+                        style = ClientButtonStyle.SECONDARY,
+                        enabled = currentValidation.isSuccess,
+                        onClick = {
+                            val fileId = id.trim().ifBlank { "custom_plugin" }.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                            exportPicker.launch("$fileId.cornplug")
+                        },
+                        heightDp = 36
+                    )
                 }
             }
         }

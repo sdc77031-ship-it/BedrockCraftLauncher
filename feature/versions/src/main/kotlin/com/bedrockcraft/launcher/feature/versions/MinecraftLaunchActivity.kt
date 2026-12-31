@@ -62,7 +62,12 @@ class MinecraftLaunchActivity : AppCompatActivity() {
         }
 
         appendLog("Process: ${CrashLogStore.currentProcessName(this)}")
-        appendLog("Native signal handler: ${if (nativeHandlerOk) "ARM64 ACTIVE" else "unavailable"}")
+        val activeAbi = if (Process.is64Bit()) {
+            Build.SUPPORTED_64_BIT_ABIS.firstOrNull() ?: "64-bit"
+        } else {
+            Build.SUPPORTED_32_BIT_ABIS.firstOrNull() ?: "32-bit"
+        }
+        appendLog("Native signal handler: ${if (nativeHandlerOk) "$activeAbi ACTIVE" else "unavailable"}")
         appendLog("64-bit process: ${Process.is64Bit()} | ABIs: ${Build.SUPPORTED_ABIS.joinToString()}")
         appendLog("Device: ${Build.MANUFACTURER} ${Build.MODEL} (API ${Build.VERSION.SDK_INT})")
 

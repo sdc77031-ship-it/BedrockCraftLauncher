@@ -21,7 +21,6 @@ import com.bedrockcraft.launcher.core.model.WorldBackupEntry
 import com.bedrockcraft.launcher.core.model.WorldEntry
 import com.bedrockcraft.launcher.feature.launcher.MinecraftLauncherBridge
 import com.bedrockcraft.launcher.feature.settings.CacheManager
-import com.bedrockcraft.launcher.feature.voice.VoiceForegroundService
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -62,7 +61,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val addons = container.addonsRepository.addons
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
-    val voiceState = container.voiceEngine.state
     val rooms = container.socialRepository.rooms
     val groups = container.socialRepository.groups
     val serverOnline = container.socialRepository.serverOnline
@@ -193,7 +191,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         refreshAuthLog()
         loadStage3State()
         viewModelScope.launch { container.serversRepository.seedDefaultsIfEmpty() }
-        viewModelScope.launch { container.socialRepository.refreshAll() }
     }
 
     fun checkPendingCrashReports() {
@@ -283,13 +280,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun launchInstance(instance: GameInstance) {
-        if (instance.enableVoiceOverlay &&
-            settings.value.autoStartOverlayOnLaunch &&
-            voiceState.value.currentRoom != null &&
-            PermissionHelper.snapshot(app).overlayGranted
-        ) {
-            VoiceForegroundService.setOverlay(app, true)
-        }
         viewModelScope.launch {
             com.bedrockcraft.launcher.core.common.CrashLogStore.resetTrace(app)
             com.bedrockcraft.launcher.core.common.CrashLogStore.appendTrace(
@@ -297,7 +287,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 "main_launch instance=${instance.id} ver=${instance.versionName} loader=${instance.effectiveLoaderMode} render=${instance.effectiveRendererMode}"
             )
             val previousDir = container.versionsRepository.storage.readActiveNativeLibDir()
-            val targetDir = container.versionsRepository.storage.runtimeNativeLibDir(instance.id).absolutePath
+            val targetDir = container.versionsRepository.resolveNativeLibDir(instance).absolutePath
 
             // Pre-extract .so cache and update active_minecraft_lib_dir.txt BEFORE Zygote forks :minecraft
             container.versionsRepository.prepareActiveNamespace(instance)
@@ -493,80 +483,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             .onFailure { emitMessage(it.localizedMessage ?: "Unable to open in Minecraft") }
     }
 
-    // ---- Voice & Social ----
-    fun refreshVoiceAndSocial() {
-        viewModelScope.launch {
-            container.socialRepository.refreshAll()
-                .onFailure { emitMessage("Voice server offline: ${it.localizedMessage ?: "unreachable"}") }
-        }
-    }
-
-    fun testVoiceServer(url: String) {
-        viewModelScope.launch {
-            container.socialRepository.testServerHealth(url)
-                .onSuccess { (ok, bridge) ->
-                    val b = if (!bridge.isNullOrBlank()) " (Bridge: $bridge)" else ""
-                    emitMessage(if (ok) "Server online$b" else "Server returned unhealthy status")
-                }
-                .onFailure { emitMessage("Connection failed: ${it.localizedMessage}") }
-        }
-    }
-
-    fun createVoiceRoom(name: String, isPublic: Boolean, proximityEnabled: Boolean, teamOnly: Boolean) {
-        viewModelScope.launch {
-            container.socialRepository.createRoom(
-                name = name,
-                isPublic = isPublic,
-                proximityEnabled = proximityEnabled,
-                proximityRadius = settings.value.proximityRadius,
-                curve = settings.value.proximityCurve,
-                teamChannelOnly = teamOnly
-            ).onSuccess { room -> joinVoiceRoom(room.id) }
-                .onFailure { emitMessage(it.localizedMessage ?: "Failed to create room") }
-        }
-    }
-
-    fun joinRoomByCode(code: String) {
-        viewModelScope.launch {
-            container.socialRepository.findRoomByCode(code)
-                .onSuccess { joinVoiceRoom(it.id) }
-                .onFailure { emitMessage(it.localizedMessage ?: "Room code not found") }
-        }
-    }
-
-    fun joinVoiceRoom(roomId: String, team: String? = null) {
-        val perms = PermissionHelper.snapshot(app)
-        if (!perms.recordAudioGranted) {
-            emitMessage("Microphone permission required for voice chat")
-            return
-        }
-        if (!settings.value.voiceEnabled) {
-            emitMessage("Voice chat is disabled in Settings")
-            return
-        }
-        val showOverlay = settings.value.overlayEnabled && perms.overlayGranted
-        VoiceForegroundService.start(app, showOverlay = showOverlay)
-        container.voiceEngine.joinRoom(roomId, team)
-    }
-
-    fun leaveVoiceRoom() {
-        container.voiceEngine.leaveRoom()
-        VoiceForegroundService.stop(app)
-    }
-
-    fun toggleMute() = container.voiceEngine.toggleMute()
-    fun toggleDeafen() = container.voiceEngine.toggleDeafen()
-    fun setPttActive(active: Boolean) = container.voiceEngine.setPttActive(active)
-    fun setPeerVolume(userId: String, vol: Float) = container.voiceEngine.setPeerVolume(userId, vol)
-    fun setTeam(team: String?) = container.voiceEngine.setTeam(team)
-    fun selectAudioDevice(id: Int) = container.voiceEngine.audioRouteManager.selectDevice(id)
-
+    // ---- Social & Profile ----
     fun toggleOverlay(enable: Boolean) {
         viewModelScope.launch {
             container.settingsRepository.updateSettings { it.copy(overlayEnabled = enable) }
-            if (voiceState.value.currentRoom != null) {
-                VoiceForegroundService.setOverlay(app, enable && PermissionHelper.snapshot(app).overlayGranted)
-            }
         }
     }
 
@@ -595,18 +515,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun removeFriend(friendshipId: String) {
         viewModelScope.launch { container.socialRepository.removeFriend(friendshipId) }
-    }
-
-    fun inviteFriendToCurrentRoom(toUserId: String) {
-        val roomId = voiceState.value.currentRoom?.id ?: run {
-            emitMessage("Join a voice room first to send invites")
-            return
-        }
-        viewModelScope.launch {
-            container.socialRepository.sendVoiceInvite(toUserId, roomId)
-                .onSuccess { emitMessage("Invite sent") }
-                .onFailure { emitMessage(it.localizedMessage ?: "Invite failed") }
-        }
     }
 
     fun createGroup(name: String, memberIds: List<String>) {
@@ -766,7 +674,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     renderDistanceChunks = profile.renderDistanceChunks,
                     maxFramerate = profile.maxFramerate,
                     fov = profile.fov,
-                    vsyncEnabled = profile.vsyncEnabled
+                    vsyncEnabled = profile.vsyncEnabled,
+                    fancyGraphics = profile.fancyGraphics,
+                    smoothLighting = profile.smoothLighting,
+                    renderClouds = profile.renderClouds,
+                    fancySkies = profile.fancySkies,
+                    bubbleParticles = profile.bubbleParticles,
+                    msaaSamples = profile.msaaSamples,
+                    texelAa = profile.texelAa,
+                    upscaling = profile.upscaling,
+                    asyncTextureLoads = profile.asyncTextureLoads,
+                    maxDequeuedTexturesPerFrame = profile.maxDequeuedTexturesPerFrame,
+                    screenAnimations = profile.screenAnimations
                 )
                 container.versionsRepository.saveOptions(targetInstance.id, updatedOpts)
                 container.versionsRepository.updateInstance(targetInstance.copy(rendererMode = profile.rendererMode))
@@ -1154,6 +1073,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 .onFailure { err ->
                     _pluginErrorLog.value = com.bedrockcraft.launcher.core.common.PluginStore.readErrorLog(app)
                     emitMessage("Плагин отклонён: ${err.localizedMessage}")
+                }
+        }
+    }
+
+    fun importPluginFromJson(rawJson: String, onSuccess: () -> Unit = {}) {
+        viewModelScope.launch(storageDispatcher) {
+            com.bedrockcraft.launcher.core.common.PluginStore.importFromJsonString(app, rawJson, "json_paste")
+                .onSuccess { installed ->
+                    _installedPlugins.value = com.bedrockcraft.launcher.core.common.PluginStore.loadInstalled(app)
+                    emitMessage("Импортирован ${installed.manifest.name} — проверьте разрешения")
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { onSuccess() }
+                }
+                .onFailure { err ->
+                    _pluginErrorLog.value = com.bedrockcraft.launcher.core.common.PluginStore.readErrorLog(app)
+                    emitMessage("Плагин отклонён: ${err.localizedMessage}")
+                }
+        }
+    }
+
+    fun importPluginFromUrl(url: String, onSuccess: () -> Unit = {}) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            com.bedrockcraft.launcher.core.common.PluginStore.importFromUrl(app, url)
+                .onSuccess { installed ->
+                    _installedPlugins.value = com.bedrockcraft.launcher.core.common.PluginStore.loadInstalled(app)
+                    emitMessage("Загружен ${installed.manifest.name} — проверьте разрешения")
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { onSuccess() }
+                }
+                .onFailure { err ->
+                    _pluginErrorLog.value = com.bedrockcraft.launcher.core.common.PluginStore.readErrorLog(app)
+                    emitMessage("Ошибка загрузки плагина: ${err.localizedMessage}")
                 }
         }
     }

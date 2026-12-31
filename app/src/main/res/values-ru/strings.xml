@@ -21,7 +21,7 @@
     <string name="empty_instances_desc">Нажмите Import APK (любой Minecraft .apk, .apks, .xapk, .apkm или .zip — любая версия, Beta, Preview, Trial, Edu или клон с любым именем файла) или «Из системы».</string>
     <string name="delete_instance_title">Удалить экземпляр</string>
     <string name="compat_matrix_title">Совместимость любых версий Minecraft</string>
-    <string name="compat_matrix_body">• Импорт: принимается любой APK/бандл Minecraft Bedrock (0.x, 1.x, 1.21.x, 26.x+, Beta, Preview, Trial, Edu, клоны с другим package name, любые расширения).\n• &lt; 1.21.0: импортируется и запускается экспериментально (возможны отличия старого JNI/Activity).\n• 1.21.80–1.21.129: стандартный ARM64-набор.\n• 1.21.130+: дополнительно использует libHttpClient.Android.so.\n• 1.26.70+: может требовать закрытые хуки libgxcore / libMallocRedirect.\n• ARM32-only APK импортируются для хранения и бэкапов, но не могут запуститься в 64-битном arm64-v8a процессе.</string>
+    <string name="compat_matrix_body">• Импорт: принимается любой APK/бандл Minecraft Bedrock (0.x, 1.x, 1.21.x, 26.x+, Beta, Preview, Trial, Edu, клоны с другим package name, любые расширения).\n• &lt; 1.21.0: импортируется и запускается экспериментально (возможны отличия старого JNI/Activity).\n• 1.21.80–1.21.129: стандартный набор.\n• 1.21.130+: дополнительно использует libHttpClient.Android.so.\n• 1.26.70+: может требовать закрытые хуки libgxcore / libMallocRedirect.\n• Архитектуры: сборка включает arm64-v8a, armeabi-v7a, x86_64 и x86; запускается ABI, совпадающий с режимом процесса вашего устройства.</string>
 
     <!-- Главная -->
     <string name="play_minecraft">ИГРАТЬ В MINECRAFT</string>
@@ -173,13 +173,21 @@
     <!-- Выбор рендера и нативных библиотек -->
     <string name="section_renderer">Рендер / Graphics API</string>
     <string name="renderer_auto">Авто</string>
-    <string name="renderer_opengl">OpenGL ES</string>
+    <string name="renderer_opengl_potato">GLES Lite (слабые)</string>
+    <string name="renderer_opengl_simple">GLES Simple</string>
+    <string name="renderer_opengl">GLES Fancy</string>
+    <string name="renderer_vulkan_simple">Vulkan Simple</string>
     <string name="renderer_vulkan">Vulkan</string>
     <string name="renderer_vibrant">Vibrant Visuals</string>
+    <string name="renderer_ray_traced">Ray Traced</string>
     <string name="renderer_desc_auto">Не меняет graphics_api в options.txt — игра сама выбирает рендерер по умолчанию.</string>
+    <string name="renderer_desc_opengl_potato">Для слабых устройств: graphics_api:0, graphics_mode:0 (Simple), облака/небо/пузырьки/MSAA/texel AA выкл., апскейлинг вкл., лимит подгрузки текстур 4/кадр.</string>
+    <string name="renderer_desc_opengl_simple">Пишет graphics_api:0, graphics_mode:0 (Simple), выключает Fancy, гладкое освещение, небо, облака и MSAA.</string>
     <string name="renderer_desc_opengl">Пишет graphics_api:0 и graphics_mode:1 (Fancy) для стабильного OpenGL ES 3.0.</string>
-    <string name="renderer_desc_vulkan">Пишет graphics_api:1 (экспериментально). Сработает только если устройство и сборка MC поддерживают Vulkan.</string>
+    <string name="renderer_desc_vulkan_simple">Пишет graphics_api:1 и graphics_mode:0 (Simple), MSAA/облака/небо выкл. Сработает, только если устройство и сборка поддерживают Vulkan.</string>
+    <string name="renderer_desc_vulkan">Пишет graphics_api:1 и graphics_mode:1 (экспериментально). Сработает только если устройство и сборка MC поддерживают Vulkan.</string>
     <string name="renderer_desc_vibrant">Пишет graphics_mode:2 (Deferred / Vibrant Visuals) и graphics_mode_switch:1.</string>
+    <string name="renderer_desc_ray_traced">Пишет graphics_mode:3 и gfx_raytracing:1 (эксперимент, НЕ для слабых устройств; игнорируется без поддержки GPU).</string>
     <string name="vulkan_device_ok">Vulkan на устройстве: поддерживается</string>
     <string name="vulkan_device_no">Vulkan на устройстве: не поддерживается</string>
     <string name="section_loader">Загрузчик библиотек</string>
@@ -197,6 +205,7 @@
     <string name="loader_desc_legacy">Последовательный System.load (libc++_shared.so → libfmod.so → … → libminecraftpe.so) для старых APK.</string>
     <string name="section_abi">Архитектура (ABI)</string>
     <string name="abi_auto">Авто</string>
+    <string name="abi_runtime_note">В лаунчер встроены нативные загрузчики для arm64-v8a, armeabi-v7a, x86_64 и x86. Android запускает один ABI процесса под ваше устройство (64-битные смартфоны запускают arm64-v8a APK; 32-битные — armeabi-v7a APK).</string>
     <string name="section_native_libs">Нативные библиотеки (.so)</string>
     <string name="native_libs_core">ЯДРО (обязательно)</string>
     <string name="native_libs_needed">DT_NEEDED</string>

@@ -247,6 +247,96 @@ void crashSignalHandler(int sig, siginfo_t* info, void* ctxVoid) {
                     }
                 }
             }
+#elif defined(__arm__)
+            if (ctxVoid) {
+                auto* uc = reinterpret_cast<ucontext_t*>(ctxVoid);
+                uintptr_t pc = static_cast<uintptr_t>(uc->uc_mcontext.arm_pc);
+                uintptr_t lr = static_cast<uintptr_t>(uc->uc_mcontext.arm_lr);
+                fp = static_cast<uintptr_t>(uc->uc_mcontext.arm_fp);
+                sp = static_cast<uintptr_t>(uc->uc_mcontext.arm_sp);
+                writeStr(fd, "ARM32 pc=");
+                writeHex(fd, pc);
+                writeStr(fd, " lr=");
+                writeHex(fd, lr);
+                writeStr(fd, " fp=");
+                writeHex(fd, fp);
+                writeStr(fd, " sp=");
+                writeHex(fd, sp);
+                writeStr(fd, "\n");
+                Dl_info dli{};
+                if (pc != 0 && dladdr(reinterpret_cast<void*>(pc), &dli) != 0) {
+                    writeStr(fd, "PC module: ");
+                    writeStr(fd, dli.dli_fname ? dli.dli_fname : "(unknown)");
+                    if (dli.dli_fbase) {
+                        writeStr(fd, " + ");
+                        writeHex(fd, pc - reinterpret_cast<uintptr_t>(dli.dli_fbase));
+                    }
+                    if (dli.dli_sname) {
+                        writeStr(fd, " (");
+                        writeStr(fd, dli.dli_sname);
+                        writeStr(fd, ")");
+                    }
+                    writeStr(fd, "\n");
+                }
+            }
+#elif defined(__x86_64__)
+            if (ctxVoid) {
+                auto* uc = reinterpret_cast<ucontext_t*>(ctxVoid);
+                uintptr_t pc = static_cast<uintptr_t>(uc->uc_mcontext.gregs[REG_RIP]);
+                fp = static_cast<uintptr_t>(uc->uc_mcontext.gregs[REG_RBP]);
+                sp = static_cast<uintptr_t>(uc->uc_mcontext.gregs[REG_RSP]);
+                writeStr(fd, "x86_64 rip=");
+                writeHex(fd, pc);
+                writeStr(fd, " rbp=");
+                writeHex(fd, fp);
+                writeStr(fd, " rsp=");
+                writeHex(fd, sp);
+                writeStr(fd, "\n");
+                Dl_info dli{};
+                if (pc != 0 && dladdr(reinterpret_cast<void*>(pc), &dli) != 0) {
+                    writeStr(fd, "PC module: ");
+                    writeStr(fd, dli.dli_fname ? dli.dli_fname : "(unknown)");
+                    if (dli.dli_fbase) {
+                        writeStr(fd, " + ");
+                        writeHex(fd, pc - reinterpret_cast<uintptr_t>(dli.dli_fbase));
+                    }
+                    if (dli.dli_sname) {
+                        writeStr(fd, " (");
+                        writeStr(fd, dli.dli_sname);
+                        writeStr(fd, ")");
+                    }
+                    writeStr(fd, "\n");
+                }
+            }
+#elif defined(__i386__)
+            if (ctxVoid) {
+                auto* uc = reinterpret_cast<ucontext_t*>(ctxVoid);
+                uintptr_t pc = static_cast<uintptr_t>(uc->uc_mcontext.gregs[REG_EIP]);
+                fp = static_cast<uintptr_t>(uc->uc_mcontext.gregs[REG_EBP]);
+                sp = static_cast<uintptr_t>(uc->uc_mcontext.gregs[REG_ESP]);
+                writeStr(fd, "x86 eip=");
+                writeHex(fd, pc);
+                writeStr(fd, " ebp=");
+                writeHex(fd, fp);
+                writeStr(fd, " esp=");
+                writeHex(fd, sp);
+                writeStr(fd, "\n");
+                Dl_info dli{};
+                if (pc != 0 && dladdr(reinterpret_cast<void*>(pc), &dli) != 0) {
+                    writeStr(fd, "PC module: ");
+                    writeStr(fd, dli.dli_fname ? dli.dli_fname : "(unknown)");
+                    if (dli.dli_fbase) {
+                        writeStr(fd, " + ");
+                        writeHex(fd, pc - reinterpret_cast<uintptr_t>(dli.dli_fbase));
+                    }
+                    if (dli.dli_sname) {
+                        writeStr(fd, " (");
+                        writeStr(fd, dli.dli_sname);
+                        writeStr(fd, ")");
+                    }
+                    writeStr(fd, "\n");
+                }
+            }
 #endif
             writeBacktrace(fd, sig, fp, sp);
             (void)::fsync(fd);
