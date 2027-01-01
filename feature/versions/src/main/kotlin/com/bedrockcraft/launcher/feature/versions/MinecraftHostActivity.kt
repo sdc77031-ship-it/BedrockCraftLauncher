@@ -81,9 +81,15 @@ class MinecraftHostActivity : MainActivity() {
 
     private var gamePackageManager: GamePackageManager? = null
     private var inGameMenuLayer: InGameMenuLayer? = null
+    private var focusEventCount = 0
+    private var keyDispatchLogCount = 0
+    private var surfaceLogCount = 0
+    private var surfaceCallbackAttached = false
+    private val loggedStorageAccessors = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         NativeLoaderBridge.installCrashHandler(CrashLogStore.crashFile(applicationContext).absolutePath)
+        CrashLogStore.startSessionLogcatCapture(applicationContext)
         setStage("host_onCreate_enter")
 
         val instanceId = intent?.getStringExtra(EXTRA_INSTANCE_ID)
@@ -106,10 +112,14 @@ class MinecraftHostActivity : MainActivity() {
                     val nsResolved = NativeLoaderBridge.resolveNamespaceLibraryPath("minecraftpe", classLoader)
                     val nsMatches = nsResolved != null &&
                         runCatching { File(nsResolved).canonicalPath == File(target).canonicalPath }.getOrDefault(false)
-                    val loadRes = if ((mode == com.bedrockcraft.launcher.core.model.LibraryLoaderMode.AUTO ||
-                            mode == com.bedrockcraft.launcher.core.model.LibraryLoaderMode.ATOMIC_NAMESPACE) &&
+                    val shouldAtomic = (mode == com.bedrockcraft.launcher.core.model.LibraryLoaderMode.AUTO ||
+                        mode == com.bedrockcraft.launcher.core.model.LibraryLoaderMode.ATOMIC_NAMESPACE) &&
                         instance.effectiveExcludedLibraries.isEmpty() && nsMatches
-                    ) {
+                    CrashLogStore.appendTrace(
+                        applicationContext,
+                        "host_reloader req=$mode actual=${if (shouldAtomic) "ATOMIC_NAMESPACE" else mode.name} matches=$nsMatches"
+                    )
+                    val loadRes = if (shouldAtomic) {
                         NativeLoaderBridge.loadAtomicFromNamespace(target) { step -> setStage("host_$step") }
                     } else {
                         NativeLoaderBridge.loadRuntimeGraph(libs, target, loaderMode = mode) { step -> setStage("host_$step") }
@@ -122,6 +132,29 @@ class MinecraftHostActivity : MainActivity() {
                     recordCrash(err)
                 }
             }
+        }
+
+        instance?.let { inst ->
+            val intDir = storage.internalDir(inst.id)
+            val extDir = storage.externalDir(inst.id)
+            val datDir = storage.dataDir(inst.id)
+            val cacDir = storage.cacheDir(inst.id)
+            val extOpts = storage.externalOptionsFile(inst.id)
+            val intOpts = storage.internalOptionsFile(inst.id)
+            CrashLogStore.appendTrace(
+                applicationContext,
+                "host_storage_fs int=${CrashLogStore.detectMountFsType(intDir.absolutePath)} " +
+                    "ext=${CrashLogStore.detectMountFsType(extDir.absolutePath)} " +
+                    "data=${CrashLogStore.detectMountFsType(datDir.absolutePath)} " +
+                    "cache=${CrashLogStore.detectMountFsType(cacDir.absolutePath)} " +
+                    "extOpts=${extOpts.isFile} intOpts=${intOpts.isFile} " +
+                    "extPath=${extDir.absolutePath} intPath=${intDir.absolutePath}"
+            )
+            CrashLogStore.appendTrace(
+                applicationContext,
+                "host_worlds_snapshot int=[${shallowDirStats(File(intDir, "games/com.mojang/minecraftWorlds"))}] " +
+                    "ext=[${shallowDirStats(File(extDir, "games/com.mojang/minecraftWorlds"))}]"
+            )
         }
 
         gamePackageManager = gpm
@@ -140,6 +173,8 @@ class MinecraftHostActivity : MainActivity() {
             setStage("host_after_super_onCreate")
             // Attach LeviLauncher-style in-window button & panel directly inside game Activity window
             inGameMenuLayer = InGameMenuLayer(this, instance?.versionName ?: "Bedrock").also { it.attach() }
+            setStage("host_overlay_attach_posted")
+            observeGameSurfaceReadOnly()
         } catch (t: Throwable) {
             recordCrash(t)
             finish()
@@ -150,22 +185,69 @@ class MinecraftHostActivity : MainActivity() {
         setStage("host_onResume")
         super.onResume()
         inGameMenuLayer?.onResume()
+        observeGameSurfaceReadOnly()
+        setStage("host_fgs_start")
         GameForegroundService.start(applicationContext, MinecraftRuntimeHolder.preparedInstance?.versionName ?: "Bedrock")
+        setStage("host_onResume_done")
         // Game reached resumed state alive; clear pending breadcrumb
         CrashLogStore.clearStep(applicationContext)
     }
 
+    private fun observeGameSurfaceReadOnly() {
+        if (surfaceCallbackAttached) return
+        val content = findViewById<android.view.ViewGroup>(android.R.id.content) ?: return
+        content.post {
+            if (surfaceCallbackAttached || isFinishing || isDestroyed) return@post
+            val sv = findGameInputTargetView(content, null) as? android.view.SurfaceView ?: return@post
+            surfaceCallbackAttached = true
+            runCatching {
+                CrashLogStore.appendTrace(
+                    applicationContext,
+                    "host_surface_found valid=${sv.holder.surface?.isValid == true} size=${sv.width}x${sv.height}"
+                )
+                sv.holder.addCallback(object : android.view.SurfaceHolder.Callback {
+                    override fun surfaceCreated(holder: android.view.SurfaceHolder) {
+                        if (surfaceLogCount < 4) {
+                            surfaceLogCount++
+                            CrashLogStore.appendTrace(applicationContext, "host_surface_created valid=${holder.surface?.isValid == true}")
+                        }
+                    }
+
+                    override fun surfaceChanged(holder: android.view.SurfaceHolder, format: Int, width: Int, height: Int) {
+                        if (surfaceLogCount < 4) {
+                            surfaceLogCount++
+                            CrashLogStore.appendTrace(applicationContext, "host_surface_changed ${width}x${height}")
+                        }
+                    }
+
+                    override fun surfaceDestroyed(holder: android.view.SurfaceHolder) {
+                        if (surfaceLogCount < 4) {
+                            surfaceLogCount++
+                            CrashLogStore.appendTrace(applicationContext, "host_surface_destroyed")
+                        }
+                    }
+                })
+            }
+        }
+    }
+
     override fun onPause() {
+        setStage("host_onPause")
         inGameMenuLayer?.onPause()
         super.onPause()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
+        if (focusEventCount < 6) {
+            focusEventCount++
+            setStage("host_focus:$hasFocus")
+        }
         super.onWindowFocusChanged(hasFocus)
         inGameMenuLayer?.onWindowFocusChanged(hasFocus)
     }
 
     override fun onDestroy() {
+        setStage("host_onDestroy")
         GameForegroundService.stop(applicationContext)
         inGameMenuLayer?.detach()
         inGameMenuLayer = null
@@ -189,6 +271,13 @@ class MinecraftHostActivity : MainActivity() {
     }
 
     override fun onNativeKeyHandled(event: android.view.KeyEvent, handled: Boolean) {
+        if (keyDispatchLogCount < 4) {
+            keyDispatchLogCount++
+            CrashLogStore.appendTrace(
+                applicationContext,
+                "jni_native_key code=${event.keyCode} act=${event.action} handled=$handled"
+            )
+        }
         if (inGameMenuLayer?.isInputDebugLogEnabled == true) {
             val act = if (event.action == android.view.KeyEvent.ACTION_DOWN) "DOWN" else if (event.action == android.view.KeyEvent.ACTION_UP) "UP" else "${event.action}"
             Log.i(
@@ -341,13 +430,13 @@ class MinecraftHostActivity : MainActivity() {
     override fun getApplicationInfo(): ApplicationInfo =
         gamePackageManager?.syntheticApplicationInfo ?: super.getApplicationInfo()
 
-    override fun getFilesDir(): File = resolveExtraDir(EXTRA_ISOLATED_INTERNAL) { super.getFilesDir() }
+    override fun getFilesDir(): File = resolveExtraDir(EXTRA_ISOLATED_INTERNAL, "filesDir") { super.getFilesDir() }
     override fun getNoBackupFilesDir(): File = File(getFilesDir(), "no_backup").apply { mkdirs() }
-    override fun getDataDir(): File = resolveExtraDir(EXTRA_ISOLATED_DATA) { super.getDataDir() }
-    override fun getCacheDir(): File = resolveExtraDir(EXTRA_ISOLATED_CACHE) { super.getCacheDir() }
+    override fun getDataDir(): File = resolveExtraDir(EXTRA_ISOLATED_DATA, "dataDir") { super.getDataDir() }
+    override fun getCacheDir(): File = resolveExtraDir(EXTRA_ISOLATED_CACHE, "cacheDir") { super.getCacheDir() }
 
     override fun getExternalFilesDir(type: String?): File? {
-        val base = resolveExtraDir(EXTRA_ISOLATED_EXTERNAL) { super.getExternalFilesDir(null) ?: super.getFilesDir() }
+        val base = resolveExtraDir(EXTRA_ISOLATED_EXTERNAL, "externalFilesDir") { super.getExternalFilesDir(null) ?: super.getFilesDir() }
         return if (type.isNullOrBlank()) base else File(base, type).apply { mkdirs() }
     }
 
@@ -363,14 +452,61 @@ class MinecraftHostActivity : MainActivity() {
 
     override fun getDatabasePath(name: String): File {
         val dbDir = File(getDataDir(), "databases").apply { mkdirs() }
-        return File(dbDir, name)
+        val result = File(dbDir, name)
+        logStorageAccessorOnce("db:$name", result.absolutePath)
+        return result
     }
 
-    override fun getInternalStoragePath(): String = getFilesDir().absolutePath
-    override fun getExternalStoragePath(): String = (getExternalFilesDir(null) ?: getFilesDir()).absolutePath
+    override fun getInternalStoragePath(): String {
+        val p = getFilesDir().absolutePath
+        logStorageAccessorOnce("getInternalStoragePath", p)
+        return p
+    }
 
-    private fun resolveExtraDir(key: String, fallback: () -> File): File {
+    override fun getExternalStoragePath(): String {
+        val p = (getExternalFilesDir(null) ?: getFilesDir()).absolutePath
+        logStorageAccessorOnce("getExternalStoragePath", p)
+        return p
+    }
+
+    private fun logStorageAccessorOnce(name: String, path: String) {
+        if (baseContext == null || loggedStorageAccessors.size >= 10) return
+        if (loggedStorageAccessors.add(name)) {
+            runCatching {
+                CrashLogStore.appendTrace(applicationContext, "jni_storage_$name=$path")
+            }
+        }
+    }
+
+    private fun shallowDirStats(dir: File): String = runCatching {
+        if (!dir.isDirectory) return "missing"
+        val worlds = dir.listFiles()?.filter { it.isDirectory }.orEmpty()
+        var dbFiles = 0
+        var dbBytes = 0L
+        var capped = false
+        for (w in worlds.take(20)) {
+            val dbDir = File(w, "db")
+            if (dbDir.isDirectory) {
+                for (f in dbDir.listFiles().orEmpty()) {
+                    if (dbFiles >= 500) {
+                        capped = true
+                        break
+                    }
+                    if (f.isFile) {
+                        dbFiles++
+                        dbBytes += f.length()
+                    }
+                }
+            }
+            if (capped) break
+        }
+        "worlds=${worlds.size},dbFiles=$dbFiles${if (capped) "+" else ""},dbBytes=$dbBytes"
+    }.getOrDefault("err")
+
+    private fun resolveExtraDir(key: String, label: String, fallback: () -> File): File {
         val path = intent?.getStringExtra(key)
-        return if (!path.isNullOrBlank()) File(path).apply { mkdirs() } else fallback()
+        val resolved = if (!path.isNullOrBlank()) File(path).apply { mkdirs() } else fallback()
+        logStorageAccessorOnce(label, resolved.absolutePath)
+        return resolved
     }
 }

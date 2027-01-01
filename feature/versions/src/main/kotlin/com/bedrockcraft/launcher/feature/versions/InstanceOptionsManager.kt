@@ -28,21 +28,144 @@ class InstanceOptionsManager(private val storage: InstanceStorageManager) {
     fun loadFromFile(file: File): InstanceOptions = readOptionsFromFile(file)
     fun saveToFile(file: File, options: InstanceOptions) = writeOptionsToFile(file, options)
 
+    data class OptionsSnapshot(
+        val label: String,
+        val path: String,
+        val exists: Boolean,
+        val sizeBytes: Long,
+        val mtimeMs: Long,
+        val graphicsApi: String?,
+        val graphicsMode: String?,
+        val raytracing: String?,
+        val modeSwitch: String?
+    ) {
+        fun toTraceString(): String =
+            "$label=[exists=$exists, size=$sizeBytes, mtime=$mtimeMs, " +
+                "graphics_api=${graphicsApi ?: "-"}, graphics_mode=${graphicsMode ?: "-"}, " +
+                "gfx_raytracing=${raytracing ?: "-"}, graphics_mode_switch=${modeSwitch ?: "-"}]"
+    }
+
+    data class ApplyRendererResult(
+        val mode: RendererMode,
+        val summary: String,
+        val outcomes: List<String>
+    )
+
     /**
-     * Applies [mode] directly into this instance's isolated `options.txt`.
-     * `AUTO` leaves the existing game configuration untouched.
+     * Applies [mode] directly into this instance's isolated `options.txt` files.
+     * `AUTO` leaves both files untouched.
      */
     fun applyRendererMode(instanceId: String, mode: RendererMode): String {
-        if (mode == RendererMode.AUTO) return "AUTO (options.txt unchanged)"
-        val file = storage.optionsFile(instanceId)
-        val map = if (file.exists()) parse(file).toMutableMap() else linkedMapOf()
-        val summary = applyRendererModeToMap(map, mode)
-        file.parentFile?.mkdirs()
-        file.writeText(map.entries.joinToString("\n") { "${it.key}:${it.value}" } + "\n")
-        return summary
+        val detailed = applyRendererModeDetailed(instanceId, mode)
+        return detailed.summary
+    }
+
+    /**
+     * Applies [mode] to `external/.../options.txt`, and also to `internal/.../options.txt`
+     * if that file or its parent directory `internal/games/com.mojang/minecraftpe/` already exists.
+     * Only renderer-related keys are modified; all other keys (including `gfx_viewdistance` and
+     * `gfx_max_framerate`) are preserved verbatim.
+     */
+    fun applyRendererModeDetailed(instanceId: String, mode: RendererMode): ApplyRendererResult {
+        if (mode == RendererMode.AUTO) {
+            return ApplyRendererResult(
+                mode = mode,
+                summary = "AUTO (options.txt unchanged)",
+                outcomes = listOf("ext=unchanged(AUTO)", "int=unchanged(AUTO)")
+            )
+        }
+        val extFile = storage.externalOptionsFile(instanceId)
+        val intFile = storage.internalOptionsFile(instanceId)
+        val outcomes = mutableListOf<String>()
+        var lastSummary = mode.name
+
+        val extResult = applyRendererModeToFile(extFile, mode)
+        extResult.onSuccess { s ->
+            lastSummary = s
+            outcomes.add("ext=written(${extFile.absolutePath})")
+        }.onFailure { err ->
+            outcomes.add("ext=error(${err.javaClass.simpleName}:${err.message})")
+        }
+
+        val shouldUpdateInternal = intFile.exists() || intFile.parentFile?.isDirectory == true
+        if (shouldUpdateInternal) {
+            val intResult = applyRendererModeToFile(intFile, mode)
+            intResult.onSuccess { s ->
+                lastSummary = s
+                outcomes.add("int=written(${intFile.absolutePath})")
+            }.onFailure { err ->
+                outcomes.add("int=error(${err.javaClass.simpleName}:${err.message})")
+            }
+        } else {
+            outcomes.add("int=skipped(missing)")
+        }
+
+        return ApplyRendererResult(
+            mode = mode,
+            summary = lastSummary,
+            outcomes = outcomes
+        )
     }
 
     companion object {
+        fun snapshotOptions(file: File, label: String): OptionsSnapshot {
+            val exists = file.isFile
+            val size = if (exists) runCatching { file.length() }.getOrDefault(-1L) else 0L
+            val mtime = if (exists) runCatching { file.lastModified() }.getOrDefault(0L) else 0L
+            val map = if (exists) parse(file) else emptyMap()
+            return OptionsSnapshot(
+                label = label,
+                path = file.absolutePath,
+                exists = exists,
+                sizeBytes = size,
+                mtimeMs = mtime,
+                graphicsApi = map["graphics_api"],
+                graphicsMode = map["graphics_mode"],
+                raytracing = map["gfx_raytracing"],
+                modeSwitch = map["graphics_mode_switch"]
+            )
+        }
+
+        fun applyRendererModeToFile(file: File, mode: RendererMode): Result<String> = runCatching {
+            if (mode == RendererMode.AUTO) return@runCatching "AUTO (options.txt unchanged)"
+            val map = if (file.exists()) parse(file).toMutableMap() else linkedMapOf()
+            val summary = applyRendererModeToMap(map, mode)
+            writeMapAtomically(file, map)
+            summary
+        }
+
+        private fun writeMapAtomically(file: File, map: Map<String, String>) {
+            val parent = file.parentFile
+            if (parent != null && !parent.exists()) {
+                parent.mkdirs()
+            }
+            val payload = buildString {
+                for ((k, v) in map) {
+                    append(k).append(':').append(v).append('\n')
+                }
+            }.toByteArray(Charsets.UTF_8)
+            val tmp = File(parent ?: File("."), "${file.name}.bcl.tmp")
+            try {
+                java.io.FileOutputStream(tmp, false).use { fos ->
+                    fos.write(payload)
+                    fos.flush()
+                    runCatching { fos.fd.sync() }
+                }
+                if (!tmp.renameTo(file)) {
+                    // Fallback on filesystems where renameTo over an existing file returns false
+                    java.io.FileOutputStream(file, false).use { fos ->
+                        fos.write(payload)
+                        fos.flush()
+                        runCatching { fos.fd.sync() }
+                    }
+                    tmp.delete()
+                }
+            } catch (t: Throwable) {
+                runCatching { tmp.delete() }
+                throw t
+            }
+        }
+
         fun applyRendererModeToMap(map: MutableMap<String, String>, mode: RendererMode): String = when (mode) {
             RendererMode.AUTO -> "AUTO (options.txt unchanged)"
             RendererMode.OPENGL_ES_POTATO -> {
@@ -197,7 +320,8 @@ class InstanceOptionsManager(private val storage: InstanceStorageManager) {
         fun parse(file: File): Map<String, String> = linkedMapOf<String, String>().apply {
             if (!file.exists()) return@apply
             runCatching {
-                file.forEachLine { line ->
+                file.forEachLine { rawLine ->
+                    val line = rawLine.trimEnd('\r')
                     val idx = line.indexOf(':')
                     if (idx > 0) put(line.substring(0, idx), line.substring(idx + 1))
                 }

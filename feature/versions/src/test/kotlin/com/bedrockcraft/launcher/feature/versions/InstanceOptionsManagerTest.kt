@@ -154,4 +154,51 @@ class InstanceOptionsManagerTest {
         assertEquals("2", map["graphics_mode"])
         assertEquals("0", map["gfx_raytracing"])
     }
+
+    @Test
+    fun updatesOptionsFileAtomicallyPreservingOtherKeysAndLfFormat() {
+        val dir = java.nio.file.Files.createTempDirectory("bcl_opts_dual_").toFile()
+        try {
+            val file = File(dir, "options.txt")
+            file.writeText(
+                "mp_username:Player\r\ngfx_viewdistance:192\r\ngfx_max_framerate:120\r\ngraphics_api:0\r\ngraphics_mode:1\r\n"
+            )
+            val originalBefore = file.readText()
+            // AUTO must not modify the file
+            val autoRes = InstanceOptionsManager.applyRendererModeToFile(
+                file,
+                com.bedrockcraft.launcher.core.model.RendererMode.AUTO
+            )
+            org.junit.Assert.assertTrue(autoRes.isSuccess)
+            assertEquals(originalBefore, file.readText())
+
+            // VULKAN updates only renderer keys and preserves others with key:value\n format
+            val vkRes = InstanceOptionsManager.applyRendererModeToFile(
+                file,
+                com.bedrockcraft.launcher.core.model.RendererMode.VULKAN
+            )
+            org.junit.Assert.assertTrue(vkRes.isSuccess)
+            val text = file.readText()
+            org.junit.Assert.assertFalse("Expected LF newlines only", text.contains("\r"))
+            org.junit.Assert.assertTrue(text.contains("graphics_api:1\n"))
+            org.junit.Assert.assertTrue(text.contains("graphics_mode:1\n"))
+            org.junit.Assert.assertTrue(text.contains("gfx_raytracing:0\n"))
+            org.junit.Assert.assertTrue(text.contains("graphics_mode_switch:1\n"))
+            org.junit.Assert.assertTrue(text.contains("mp_username:Player\n"))
+            org.junit.Assert.assertTrue(text.contains("gfx_viewdistance:192\n"))
+            org.junit.Assert.assertTrue(text.contains("gfx_max_framerate:120\n"))
+
+            val snap = InstanceOptionsManager.snapshotOptions(file, "int")
+            assertEquals(true, snap.exists)
+            assertEquals("1", snap.graphicsApi)
+            assertEquals("1", snap.graphicsMode)
+            assertEquals("0", snap.raytracing)
+            assertEquals("1", snap.modeSwitch)
+            org.junit.Assert.assertTrue(snap.sizeBytes > 0L)
+            org.junit.Assert.assertTrue(snap.mtimeMs > 0L)
+            org.junit.Assert.assertTrue(snap.toTraceString().contains("int=[exists=true,"))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

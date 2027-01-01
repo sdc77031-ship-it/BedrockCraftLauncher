@@ -43,6 +43,9 @@ class InstanceStorageManager(private val context: Context) {
     fun optionsFile(instanceId: String): File = File(gameDataDir(instanceId), "minecraftpe/options.txt").apply {
         parentFile?.mkdirs()
     }
+    fun externalOptionsFile(instanceId: String): File = optionsFile(instanceId)
+    fun internalOptionsFile(instanceId: String): File =
+        File(internalDir(instanceId), "games/com.mojang/minecraftpe/options.txt")
     fun dataDir(instanceId: String): File = File(instanceDir(instanceId), "data").apply { mkdirs() }
     fun cacheDir(instanceId: String): File = File(instanceDir(instanceId), "cache").apply { mkdirs() }
     fun worldBackupsDir(instanceId: String): File = File(instanceDir(instanceId), "backups/worlds").apply { mkdirs() }

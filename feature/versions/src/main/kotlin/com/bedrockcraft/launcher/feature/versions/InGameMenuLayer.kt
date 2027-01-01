@@ -318,6 +318,9 @@ class InGameMenuLayer(
 
         content.post {
             if (isAttached || activity.isFinishing || activity.isDestroyed) return@post
+            val startMs = SystemClock.elapsedRealtime()
+            com.bedrockcraft.launcher.core.common.CrashLogStore.appendTrace(activity.applicationContext, "overlay_attach_start")
+            NativeLoaderBridge.setCrashStage("overlay_attach_start")
             runCatching {
                 loadPrefs()
                 activeProfile = AppearanceStore.getActive(activity.applicationContext)
@@ -325,14 +328,33 @@ class InGameMenuLayer(
                 buildViews(content)
                 isAttached = true
                 rebuildHudWidgets()
+                val hudCount = activeProfile.hudWidgets.count { it.enabled }
+                com.bedrockcraft.launcher.core.common.CrashLogStore.appendTrace(activity.applicationContext, "overlay_hud_built count=$hudCount")
                 rebuildVirtualKeys()
+                com.bedrockcraft.launcher.core.common.CrashLogStore.appendTrace(
+                    activity.applicationContext,
+                    "overlay_vkeys_built count=${controlsConfig.buttons.size} enabled=${controlsConfig.enabled}"
+                )
+                val pluginCount = loadEnabledPluginQuickActions().size
+                com.bedrockcraft.launcher.core.common.CrashLogStore.appendTrace(
+                    activity.applicationContext,
+                    "overlay_plugins_loaded actions=$pluginCount safeMode=${com.bedrockcraft.launcher.core.common.PluginStore.isSafeMode(activity.applicationContext)}"
+                )
                 updateEditBanner()
                 startLoops()
+                val dt = SystemClock.elapsedRealtime() - startMs
+                val summary = "overlay_attach_done hud=$hudCount keys=${controlsConfig.buttons.size} dt=${dt}ms"
+                com.bedrockcraft.launcher.core.common.CrashLogStore.appendTrace(activity.applicationContext, summary)
+                NativeLoaderBridge.setCrashStage("overlay_attach_done")
                 LaunchSession.log(
                     "ingame_menu",
-                    "attached_hud=${activeProfile.hudWidgets.count { it.enabled }}_keys=${controlsConfig.buttons.size}"
+                    "attached_hud=${hudCount}_keys=${controlsConfig.buttons.size}"
                 )
             }.onFailure { err ->
+                com.bedrockcraft.launcher.core.common.CrashLogStore.appendTrace(
+                    activity.applicationContext,
+                    "overlay_attach_err=${err.javaClass.simpleName}:${err.message}"
+                )
                 Log.e(TAG, "Failed to attach in-game menu layer", err)
             }
         }
@@ -372,6 +394,11 @@ class InGameMenuLayer(
             updateEditBanner()
             resumeVisibleVideos()
             startLoops()
+            com.bedrockcraft.launcher.core.common.CrashLogStore.appendTrace(
+                activity.applicationContext,
+                "overlay_onResume hud=${activeProfile.hudWidgets.count { it.enabled }} keys=${controlsConfig.buttons.size}"
+            )
+            NativeLoaderBridge.setCrashStage("overlay_onResume")
             rootLayer?.post {
                 rootLayer?.bringToFront()
                 applyButtonBounds()

@@ -26,15 +26,29 @@ object CrashLogStore {
     private const val CRASH_FILE = "last_crash.txt"
     private const val STEP_FILE = "last_launch_step.txt"
     private const val TRACE_FILE = "last_trace_log.txt"
+    private const val SESSION_LOG_FILE = "last_session_logcat.txt"
+    private const val SESSION_META_FILE = "last_session_meta.txt"
+    private const val SESSION_RING_CAP = 260
     private const val PREFS_NAME = "bcl_crash_store"
     private const val KEY_LAST_EXIT_TS = "last_seen_exit_ts"
+
+    @Volatile
+    private var captureThreadStarted = false
+
+    @Volatile
+    private var captureProcess: Process? = null
 
     fun crashFile(context: Context): File = File(context.applicationContext.filesDir, CRASH_FILE)
     private fun stepFile(context: Context): File = File(context.applicationContext.filesDir, STEP_FILE)
     fun traceFile(filesDir: File): File = File(filesDir, TRACE_FILE)
+    private fun sessionLogFile(context: Context): File = File(context.applicationContext.filesDir, SESSION_LOG_FILE)
+    private fun sessionMetaFile(context: Context): File = File(context.applicationContext.filesDir, SESSION_META_FILE)
 
     fun resetTrace(context: Context) {
-        runCatching { traceFile(context.applicationContext.filesDir).delete() }
+        val appCtx = context.applicationContext
+        runCatching { traceFile(appCtx.filesDir).delete() }
+        runCatching { sessionLogFile(appCtx).delete() }
+        runCatching { sessionMetaFile(appCtx).delete() }
     }
 
     fun appendTraceToDir(filesDir: File, line: String) {
@@ -56,8 +70,28 @@ object CrashLogStore {
 
     fun readTrace(context: Context): String? = runCatching {
         val f = traceFile(context.applicationContext.filesDir)
-        if (f.exists() && f.length() > 0) f.readText().trim().takeLast(6000) else null
+        if (f.exists() && f.length() > 0) f.readText().trim().takeLast(9000) else null
     }.getOrNull()
+
+    fun detectMountFsType(path: String): String = runCatching {
+        val target = File(path).canonicalPath
+        var bestMount = ""
+        var bestFs = "unknown"
+        File("/proc/mounts").forEachLine { line ->
+            val parts = line.split(' ')
+            if (parts.size >= 3) {
+                val mountPoint = parts[1]
+                val fsType = parts[2]
+                if ((target == mountPoint || target.startsWith(if (mountPoint == "/") "/" else "$mountPoint/")) &&
+                    mountPoint.length >= bestMount.length
+                ) {
+                    bestMount = mountPoint
+                    bestFs = fsType
+                }
+            }
+        }
+        "$bestFs@$bestMount"
+    }.getOrDefault("unknown")
 
     fun currentProcessName(context: Context): String {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -146,7 +180,9 @@ object CrashLogStore {
 
         if (savedCrash == null && osExit == null && lastStep == null) return null
         val traceLog = readTrace(appCtx)
-        val logcat = if (osExit != null || savedCrash != null) readOwnLogcatTail() else null
+        val sessionMeta = readSessionMeta(appCtx)
+        val optionsDiff = buildOptionsComparison(sessionMeta)
+        val logcat = if (osExit != null || savedCrash != null) readOwnLogcatTail(appCtx, sessionMeta?.get("pid")?.toIntOrNull()) else null
         val appVersion = runCatching {
             val pi = appCtx.packageManager.getPackageInfo(appCtx.packageName, 0)
             val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) pi.longVersionCode else @Suppress("DEPRECATION") pi.versionCode.toLong()
@@ -167,6 +203,11 @@ object CrashLogStore {
             if (!lastStep.isNullOrBlank()) {
                 appendLine("=== LAST LAUNCH STEP ===")
                 appendLine(lastStep)
+                appendLine()
+            }
+            if (!optionsDiff.isNullOrBlank()) {
+                appendLine("=== OPTIONS.TXT BEFORE -> AFTER ===")
+                appendLine(optionsDiff)
                 appendLine()
             }
             if (!traceLog.isNullOrBlank()) {
@@ -190,26 +231,7 @@ object CrashLogStore {
         raw.takeIf { it.isNotBlank() }
     }.getOrNull()
 
-    private fun readOwnLogcatTail(): String? = runCatching {
-        val raw = runLogcat("logcat", "-d", "-b", "main,crash", "-t", "12000", "-v", "time")
-            ?: runLogcat("logcat", "-d", "-t", "6000", "-v", "time")
-            ?: return@runCatching null
-        val lines = raw.lines()
-
-        // 1. Identify the LATEST :minecraft PID from crash/tombstone lines or log tags
-        val pidFromCrashLine = Regex("pid\\s+(\\d+)\\s*\\([^)]*:minecraft").findAll(raw).lastOrNull()?.groupValues?.getOrNull(1)
-            ?: Regex("pid:\\s*(\\d+),.*>>>\\s*[^\\s]+:minecraft").findAll(raw).lastOrNull()?.groupValues?.getOrNull(1)
-        val pidFromTag = lines.asReversed().firstNotNullOfOrNull { line ->
-            Regex(":minecraft\\(\\s*(\\d+)\\)").find(line)?.groupValues?.getOrNull(1)
-        }
-        val latestPid = pidFromCrashLine ?: pidFromTag
-        val pidLines = if (latestPid != null) {
-            val tag = Regex("\\(\\s*$latestPid\\):")
-            lines.filter { tag.containsMatchIn(it) }
-        } else {
-            lines
-        }
-
+    private fun readOwnLogcatTail(context: Context, sessionPid: Int?): String? = runCatching {
         val sections = mutableListOf<String>()
         val emitted = HashSet<String>()
         fun addUnique(header: String, candidates: List<String>) {
@@ -220,43 +242,47 @@ object CrashLogStore {
             }
         }
 
-        if (latestPid != null) {
-            sections.add("Latest crashing :minecraft PID: $latestPid (${pidLines.size} log lines)")
+        // 0. Prefer the live streaming session ring buffer captured inside :minecraft (perf_hint dropped live!)
+        val streamed = runCatching {
+            val f = sessionLogFile(context)
+            if (f.isFile && f.length() > 0L) f.readText(StandardCharsets.UTF_8).trim() else null
+        }.getOrNull()
+        if (!streamed.isNullOrBlank()) {
+            sections.add("--- [SESSION LOGCAT STREAM (CURRENT RUN)] ---")
+            sections.add(streamed.takeLast(14000))
         }
 
-        // 2. Last 60 normal :minecraft log lines BEFORE the fatal signal (collapsing spam like E/perf_hint!)
-        val rawContext = pidLines.filter { line ->
-            !line.contains("F/DEBUG") &&
-                !line.contains("runtime.cc:769") &&
-                !line.startsWith("--------- beginning")
+        val raw = runLogcat("logcat", "-d", "-b", "main,crash", "-t", "12000", "-v", "time")
+            ?: runLogcat("logcat", "-d", "-t", "6000", "-v", "time")
+            ?: return@runCatching sections.joinToString("\n").take(26000).ifBlank { null }
+        val lines = raw.lines()
+
+        // 1. Identify the CURRENT crashing :minecraft PID (prefer session metadata PID)
+        val pidFromCrashLine = Regex("pid\\s+(\\d+)\\s*\\([^)]*:minecraft").findAll(raw).lastOrNull()?.groupValues?.getOrNull(1)
+            ?: Regex("pid:\\s*(\\d+),.*>>>\\s*[^\\s]+:minecraft").findAll(raw).lastOrNull()?.groupValues?.getOrNull(1)
+        val pidFromTag = lines.asReversed().firstNotNullOfOrNull { line ->
+            Regex(":minecraft\\(\\s*(\\d+)\\)").find(line)?.groupValues?.getOrNull(1)
         }
-        val collapsedContext = mutableListOf<String>()
-        var lastKey = ""
-        var lastLine = ""
-        var repeatCount = 0
-        fun flushCollapsed() {
-            if (repeatCount == 0) return
-            collapsedContext.add(if (repeatCount > 1) "$lastLine (×$repeatCount)" else lastLine)
-            repeatCount = 0
+        val currentPidStr = sessionPid?.toString() ?: pidFromCrashLine ?: pidFromTag
+        val pidTag = currentPidStr?.let { Regex("\\(\\s*$it\\):") }
+        val pidLines = if (pidTag != null) lines.filter { pidTag.containsMatchIn(it) } else lines
+
+        if (currentPidStr != null) {
+            sections.add("Current :minecraft PID: $currentPidStr (logcat -d lines=${pidLines.size})")
         }
-        for (line in rawContext) {
-            // Strip leading timestamp so identical messages across frames collapse cleanly
-            val msgKey = line.replaceFirst(Regex("^\\d{2}-\\d{2}\\s+\\d{2}:\\d{2}:\\d{2}\\.\\d+\\s+"), "")
-            if (msgKey == lastKey && repeatCount > 0) {
-                repeatCount++
-            } else {
-                flushCollapsed()
-                lastKey = msgKey
-                lastLine = line
-                repeatCount = 1
+
+        // 2. Fallback context only when streaming file wasn't populated with enough lines
+        if (streamed.isNullOrBlank() || streamed.lineSequence().count() < 5) {
+            val filteredCtx = collapseLogcatContext(pidLines, maxLines = 120)
+            if (filteredCtx.suppressedPerfHintCount > 0) {
+                sections.add("perf_hint_dropped=${filteredCtx.suppressedPerfHintCount}")
+            }
+            if (filteredCtx.lines.isNotEmpty()) {
+                addUnique("--- [LAST :MINECRAFT LOGS BEFORE CRASH] ---", filteredCtx.lines)
             }
         }
-        flushCollapsed()
-        if (collapsedContext.isNotEmpty()) {
-            addUnique("--- [LAST :MINECRAFT LOGS BEFORE CRASH] ---", collapsedContext.takeLast(60))
-        }
 
-        // 3. Targeted abort / signal / DEBUG reason (deduplicated across whole UID)
+        // 3. Targeted abort / signal / DEBUG reason strictly partitioned into CURRENT RUN vs PREVIOUS RUN
         val exactReasonRegex = Regex(
             "JNI DETECTED ERROR|check_jni\\.cc|java_vm_ext\\.cc|Abort message|Check failed|" +
                 "Pending exception|FORTIFY:|Fatal signal|NoSuchMethodError|NoSuchFieldError|" +
@@ -268,10 +294,37 @@ object CrashLogStore {
                 "JNI DETECTED ERROR|FATAL EXCEPTION|java_vm_ext\\.cc|crashpad",
             RegexOption.IGNORE_CASE
         )
-        val fatalLines = lines.filter { globalFatalRegex.containsMatchIn(it) && !it.contains("runtime.cc:769") }
-        addUnique("--- [FATAL SIGNALS & TOMBSTONE (DEDUPED)] ---", fatalLines.takeLast(45))
+        val currentFatal = mutableListOf<String>()
+        val prevRunFatal = mutableListOf<String>()
+        val tombstonePidRegex = Regex("pid:\\s*(\\d+),|pid\\s+(\\d+)\\s*\\(")
+        var inCurrentTombstone = false
+        for (line in lines) {
+            if (!globalFatalRegex.containsMatchIn(line) || line.contains("runtime.cc:769")) continue
+            if (currentPidStr == null) {
+                currentFatal.add(line)
+                continue
+            }
+            val matchesDirectPid = pidTag != null && pidTag.containsMatchIn(line)
+            val mentionedPid = tombstonePidRegex.find(line)?.let { m ->
+                m.groupValues[1].ifBlank { m.groupValues[2] }
+            }
+            if (line.contains("F/DEBUG")) {
+                if (mentionedPid != null) {
+                    inCurrentTombstone = (mentionedPid == currentPidStr)
+                }
+                if (inCurrentTombstone) currentFatal.add(line) else prevRunFatal.add(line)
+            } else if (matchesDirectPid || mentionedPid == currentPidStr) {
+                currentFatal.add(line)
+            } else {
+                prevRunFatal.add(line)
+            }
+        }
+        addUnique("--- [CURRENT RUN FATAL SIGNALS (PID=${currentPidStr ?: "?"})] ---", currentFatal.takeLast(55))
+        if (currentFatal.isEmpty() && prevRunFatal.isNotEmpty()) {
+            addUnique("--- [PREVIOUS RUN FATAL SIGNALS (NOT CURRENT PID)] ---", prevRunFatal.takeLast(12))
+        }
 
-        // 4. First exact JNI/abort lines from crashing PID
+        // 4. First exact JNI/abort lines from current PID
         val exactPidLines = mutableListOf<String>()
         for (i in pidLines.indices) {
             if (exactReasonRegex.containsMatchIn(pidLines[i])) {
@@ -280,17 +333,18 @@ object CrashLogStore {
                 if (exactPidLines.size >= 40) break
             }
         }
-        addUnique("--- [EXACT ABORT / JNI REASON] ---", exactPidLines)
+        addUnique("--- [EXACT ABORT / JNI REASON (CURRENT PID)] ---", exactPidLines)
 
-        // 5. Recent E/ & W/Bedrock lines from crashing PID
+        // 5. Recent E/ & W/Bedrock lines from current PID (excluding perf_hint)
         val specificErrors = pidLines.filter { line ->
-            (line.contains(" E/") || line.contains(" W/Bedrock") || line.contains(" W/Minecraft") ||
-                line.contains(" E/Minecraft") || line.contains("Breakpad", ignoreCase = true)) &&
+            !line.contains("perf_hint") &&
+                (line.contains(" E/") || line.contains(" W/Bedrock") || line.contains(" W/Minecraft") ||
+                    line.contains(" E/Minecraft") || line.contains("Breakpad", ignoreCase = true)) &&
                 !line.contains("runtime.cc:769")
         }
         addUnique("--- [PID ERRORS & WARNINGS] ---", specificErrors.takeLast(40))
 
-        sections.joinToString("\n").take(20000).ifBlank { null }
+        sections.joinToString("\n").take(26000).ifBlank { null }
     }.getOrNull()
 
     /**
@@ -468,5 +522,245 @@ object CrashLogStore {
                 }
             }
         }.getOrNull()
+    }
+
+    internal data class CollapsedLogcatContext(
+        val lines: List<String>,
+        val suppressedPerfHintCount: Int
+    )
+
+    internal fun collapseLogcatContext(
+        pidLines: List<String>,
+        maxLines: Int = 80
+    ): CollapsedLogcatContext {
+        var perfHintCount = 0
+        val rawContext = pidLines.filter { line ->
+            when {
+                line.contains("F/DEBUG") ||
+                    line.contains("runtime.cc:769") ||
+                    line.startsWith("--------- beginning") -> false
+                line.contains("perf_hint") -> {
+                    perfHintCount++
+                    false
+                }
+                else -> true
+            }
+        }
+        val collapsed = mutableListOf<String>()
+        var lastKey = ""
+        var lastLine = ""
+        var repeatCount = 0
+        fun flushCollapsed() {
+            if (repeatCount == 0) return
+            collapsed.add(if (repeatCount > 1) "$lastLine (×$repeatCount)" else lastLine)
+            repeatCount = 0
+        }
+        val tsRegex = Regex("^\\d{2}-\\d{2}\\s+\\d{2}:\\d{2}:\\d{2}\\.\\d+\\s+")
+        for (line in rawContext) {
+            val msgKey = line.replaceFirst(tsRegex, "")
+            if (msgKey == lastKey && repeatCount > 0) {
+                repeatCount++
+            } else {
+                flushCollapsed()
+                lastKey = msgKey
+                lastLine = line
+                repeatCount = 1
+            }
+        }
+        flushCollapsed()
+        return CollapsedLogcatContext(
+            lines = collapsed.takeLast(maxLines),
+            suppressedPerfHintCount = perfHintCount
+        )
+    }
+
+    /**
+     * Starts a lightweight daemon thread inside `:minecraft` that streams `logcat`
+     * for the current PID into a bounded ring buffer (`last_session_logcat.txt`),
+     * dropping `perf_hint` lines immediately at read time.
+     */
+    fun startSessionLogcatCapture(context: Context) {
+        val appCtx = context.applicationContext
+        if (captureThreadStarted) return
+        synchronized(this) {
+            if (captureThreadStarted) return
+            captureThreadStarted = true
+        }
+        val myPid = android.os.Process.myPid()
+        val pidTag = Regex("\\(\\s*$myPid\\):")
+        val urgentRegex = Regex(
+            "Minecraft|BclXalAuth|EventsSDK|XSAPI|Gameface|Bedrock|libc\\+\\+abi|" +
+                "libbcl_loader|StubStore|FMOD|Fatal signal|SIGABRT|SIGSEGV|SIGBUS|SIGILL|" +
+                "F/DEBUG|F/libc|Abort message|AndroidRuntime|\\s[EF]/",
+            RegexOption.IGNORE_CASE
+        )
+        val tsRegex = Regex("^\\d{2}-\\d{2}\\s+\\d{2}:\\d{2}:\\d{2}\\.\\d+\\s+")
+        val targetFile = sessionLogFile(appCtx)
+
+        val worker = Thread({
+            val ring = ArrayDeque<String>(SESSION_RING_CAP + 8)
+            var perfHintDropped = 0L
+            var lastKey = ""
+            var repeatCount = 0
+            var lastFlushMs = 0L
+
+            fun flushToDisk(force: Boolean) {
+                val now = System.currentTimeMillis()
+                if (!force && now - lastFlushMs < 1000L) return
+                lastFlushMs = now
+                runCatching {
+                    val payload = buildString {
+                        append("pid=").append(myPid)
+                        append(" perf_hint_dropped=").append(perfHintDropped)
+                        append(" lines=").append(ring.size).append('\n')
+                        for (line in ring) {
+                            append(line).append('\n')
+                        }
+                    }.toByteArray(StandardCharsets.UTF_8)
+                    val tmp = File(targetFile.parentFile, "${targetFile.name}.tmp")
+                    FileOutputStream(tmp, false).use { fos ->
+                        fos.write(payload)
+                        fos.flush()
+                    }
+                    if (!tmp.renameTo(targetFile)) {
+                        FileOutputStream(targetFile, false).use { fos ->
+                            fos.write(payload)
+                            fos.flush()
+                        }
+                        tmp.delete()
+                    }
+                }
+            }
+
+            fun ingest(rawLine: String, filterByPid: Boolean) {
+                if (rawLine.isBlank() || rawLine.startsWith("--------- beginning")) return
+                if (filterByPid && !pidTag.containsMatchIn(rawLine)) return
+                if (rawLine.contains("perf_hint")) {
+                    perfHintDropped++
+                    flushToDisk(force = false)
+                    return
+                }
+                val line = if (rawLine.length > 360) rawLine.take(360) + "…" else rawLine
+                val msgKey = line.replaceFirst(tsRegex, "")
+                if (msgKey == lastKey && ring.isNotEmpty()) {
+                    repeatCount++
+                    val base = ring.removeLast().substringBefore(" (×")
+                    ring.addLast("$base (×$repeatCount)")
+                } else {
+                    lastKey = msgKey
+                    repeatCount = 1
+                    ring.addLast(line)
+                    while (ring.size > SESSION_RING_CAP) {
+                        ring.removeFirst()
+                    }
+                }
+                flushToDisk(force = urgentRegex.containsMatchIn(line))
+            }
+
+            val commands = listOf(
+                listOf("logcat", "-v", "time", "-b", "main,crash", "--pid=$myPid"),
+                listOf("logcat", "-v", "time", "-b", "main,crash")
+            )
+            for ((idx, cmd) in commands.withIndex()) {
+                val filterByPid = (idx == 1)
+                var readAny = false
+                runCatching {
+                    val proc = ProcessBuilder(cmd)
+                        .redirectErrorStream(true)
+                        .start()
+                    captureProcess = proc
+                    proc.inputStream.bufferedReader().useLines { seq ->
+                        for (line in seq) {
+                            readAny = true
+                            ingest(line, filterByPid = filterByPid)
+                        }
+                    }
+                    proc.waitFor()
+                }
+                captureProcess = null
+                flushToDisk(force = true)
+                if (readAny) break
+            }
+        }, "bcl-logcat-cap").apply {
+            isDaemon = true
+            priority = Thread.MIN_PRIORITY
+        }
+        worker.start()
+    }
+
+    fun recordSessionOptionsMeta(
+        context: Context,
+        instanceId: String,
+        versionName: String,
+        extPath: String,
+        intPath: String,
+        extPreTrace: String,
+        intPreTrace: String
+    ) {
+        runCatching {
+            val f = sessionMetaFile(context.applicationContext)
+            f.parentFile?.mkdirs()
+            val text = buildString {
+                appendLine("pid=${android.os.Process.myPid()}")
+                appendLine("instanceId=$instanceId")
+                appendLine("versionName=$versionName")
+                appendLine("startedAtMs=${System.currentTimeMillis()}")
+                appendLine("extPath=$extPath")
+                appendLine("intPath=$intPath")
+                appendLine("extPre=$extPreTrace")
+                appendLine("intPre=$intPreTrace")
+            }
+            FileOutputStream(f, false).use { fos ->
+                fos.write(text.toByteArray(StandardCharsets.UTF_8))
+                fos.flush()
+                runCatching { fos.fd.sync() }
+            }
+        }
+    }
+
+    private fun readSessionMeta(context: Context): Map<String, String>? = runCatching {
+        val f = sessionMetaFile(context)
+        if (!f.isFile || f.length() == 0L) return@runCatching null
+        linkedMapOf<String, String>().apply {
+            f.forEachLine { line ->
+                val idx = line.indexOf('=')
+                if (idx > 0) put(line.substring(0, idx), line.substring(idx + 1))
+            }
+        }.ifEmpty { null }
+    }.getOrNull()
+
+    private fun readOptionsSnapshotTrace(path: String, label: String): String = runCatching {
+        val file = File(path)
+        val exists = file.isFile
+        val size = if (exists) file.length() else 0L
+        val mtime = if (exists) file.lastModified() else 0L
+        val map = linkedMapOf<String, String>()
+        if (exists) {
+            file.forEachLine { raw ->
+                val line = raw.trimEnd('\r')
+                val idx = line.indexOf(':')
+                if (idx > 0) map[line.substring(0, idx)] = line.substring(idx + 1)
+            }
+        }
+        "$label=[exists=$exists, size=$size, mtime=$mtime, " +
+            "graphics_api=${map["graphics_api"] ?: "-"}, graphics_mode=${map["graphics_mode"] ?: "-"}, " +
+            "gfx_raytracing=${map["gfx_raytracing"] ?: "-"}, graphics_mode_switch=${map["graphics_mode_switch"] ?: "-"}]"
+    }.getOrElse { err -> "$label=[error=${err.javaClass.simpleName}:${err.message}]" }
+
+    private fun buildOptionsComparison(meta: Map<String, String>?): String? {
+        if (meta == null) return null
+        val extPath = meta["extPath"]
+        val intPath = meta["intPath"]
+        if (extPath.isNullOrBlank() && intPath.isNullOrBlank()) return null
+        return buildString {
+            meta["extPre"]?.let { appendLine("BEFORE $it") }
+            if (!extPath.isNullOrBlank()) {
+                appendLine("AFTER  ${readOptionsSnapshotTrace(extPath, "ext")}")
+            }
+            meta["intPre"]?.let { appendLine("BEFORE $it") }
+            if (!intPath.isNullOrBlank()) {
+                appendLine("AFTER  ${readOptionsSnapshotTrace(intPath, "int")}")
+            }
+        }.trim()
     }
 }

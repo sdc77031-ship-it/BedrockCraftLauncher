@@ -53,6 +53,7 @@ class MinecraftLaunchActivity : AppCompatActivity() {
 
         val crashPath = CrashLogStore.crashFile(applicationContext).absolutePath
         val nativeHandlerOk = NativeLoaderBridge.installCrashHandler(crashPath)
+        CrashLogStore.startSessionLogcatCapture(applicationContext)
         setStage("launch_onCreate")
 
         val instanceId = intent.getStringExtra(EXTRA_INSTANCE_ID)
@@ -101,16 +102,48 @@ class MinecraftLaunchActivity : AppCompatActivity() {
             }
 
             val vulkanSupported = packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_VULKAN_HARDWARE_LEVEL)
-            val rendererSummary = InstanceOptionsManager(storage).applyRendererMode(instance.id, instance.effectiveRendererMode)
-            appendLog("Renderer: $rendererSummary | Device Vulkan: ${if (vulkanSupported) "supported" else "unavailable"}")
+            val optionsManager = InstanceOptionsManager(storage)
+            val extOptsFile = storage.externalOptionsFile(instance.id)
+            val intOptsFile = storage.internalOptionsFile(instance.id)
+            val extBefore = InstanceOptionsManager.snapshotOptions(extOptsFile, "ext")
+            val intBefore = InstanceOptionsManager.snapshotOptions(intOptsFile, "int")
+            CrashLogStore.appendTrace(
+                applicationContext,
+                "opts_before ${extBefore.toTraceString()} ${intBefore.toTraceString()}"
+            )
+
+            val applyResult = optionsManager.applyRendererModeDetailed(instance.id, instance.effectiveRendererMode)
+            val extAfter = InstanceOptionsManager.snapshotOptions(extOptsFile, "ext")
+            val intAfter = InstanceOptionsManager.snapshotOptions(intOptsFile, "int")
+            val outcomesStr = applyResult.outcomes.joinToString("; ")
+            CrashLogStore.appendTrace(
+                applicationContext,
+                "resolved_render req=${instance.effectiveRendererMode} vulkan=$vulkanSupported outcomes=[$outcomesStr] " +
+                    "${extAfter.toTraceString()} ${intAfter.toTraceString()}"
+            )
+            CrashLogStore.recordSessionOptionsMeta(
+                context = applicationContext,
+                instanceId = instance.id,
+                versionName = instance.versionName,
+                extPath = extOptsFile.absolutePath,
+                intPath = intOptsFile.absolutePath,
+                extPreTrace = extAfter.toTraceString(),
+                intPreTrace = intAfter.toTraceString()
+            )
+            appendLog("Renderer: ${applyResult.summary} | Device Vulkan: ${if (vulkanSupported) "supported" else "unavailable"}")
+            appendLog("Options outcomes: [$outcomesStr]")
+            appendLog("Options after: ${extAfter.toTraceString()} | ${intAfter.toTraceString()}")
             appendLog("Library Loader: ${instance.effectiveLoaderMode} | Preferred ABI: ${instance.preferredAbi ?: "auto"}")
 
             setStage("extract_libs:${instance.versionName}")
+            val extractStartMs = android.os.SystemClock.elapsedRealtime()
             val gpm = GamePackageManager(applicationContext, storage, instance)
             val orderedLibs = gpm.prepareAndExtract { entry ->
                 LaunchSession.log(entry.stage, entry.detail, entry.isError)
                 appendLog("[${entry.stage}] ${entry.detail}")
             }
+            val extractDtMs = android.os.SystemClock.elapsedRealtime() - extractStartMs
+            CrashLogStore.appendTrace(applicationContext, "extract_libs_done count=${orderedLibs.size} dt=${extractDtMs}ms")
 
             MinecraftRuntimeHolder.preparedGpm = gpm
             MinecraftRuntimeHolder.preparedInstance = instance
@@ -121,14 +154,24 @@ class MinecraftLaunchActivity : AppCompatActivity() {
             val nsResolved = NativeLoaderBridge.resolveNamespaceLibraryPath("minecraftpe", classLoader)
             val nsMatches = nsResolved != null &&
                 runCatching { File(nsResolved).canonicalPath == File(targetMcSo).canonicalPath }.getOrDefault(false)
-            CrashLogStore.appendTrace(applicationContext, "ns_lookup=${nsResolved ?: "none"} matches=$nsMatches mode=$mode")
-            appendLog("Namespace lookup(minecraftpe): ${nsResolved ?: "none"} (matches=$nsMatches)")
-
             val shouldTryAtomic = (mode == com.bedrockcraft.launcher.core.model.LibraryLoaderMode.AUTO ||
                 mode == com.bedrockcraft.launcher.core.model.LibraryLoaderMode.ATOMIC_NAMESPACE) &&
                 instance.effectiveExcludedLibraries.isEmpty() &&
                 nsMatches
+            val actualLoader = if (shouldTryAtomic) {
+                "ATOMIC_NAMESPACE"
+            } else if (mode == com.bedrockcraft.launcher.core.model.LibraryLoaderMode.AUTO) {
+                "GRAPH_MALLOC_FIRST"
+            } else {
+                mode.name
+            }
+            CrashLogStore.appendTrace(
+                applicationContext,
+                "resolved_loader req=$mode actual=$actualLoader ns_lookup=${nsResolved ?: "none"} matches=$nsMatches excluded=${instance.effectiveExcludedLibraries.size}"
+            )
+            appendLog("Namespace lookup(minecraftpe): ${nsResolved ?: "none"} (matches=$nsMatches) | actual=$actualLoader")
 
+            val nativeLoadStartMs = android.os.SystemClock.elapsedRealtime()
             val loadRes = if (shouldTryAtomic) {
                 appendLog("Using ATOMIC Bionic namespace load (Play Store-identical DT_NEEDED BFS).")
                 NativeLoaderBridge.loadAtomicFromNamespace(targetMcSo) { step ->
@@ -148,6 +191,7 @@ class MinecraftLaunchActivity : AppCompatActivity() {
                     appendLog("→ $step")
                 }
             }
+            val nativeLoadDtMs = android.os.SystemClock.elapsedRealtime() - nativeLoadStartMs
 
             val detail = loadRes.getOrElse { err ->
                 val hint = buildString {
@@ -160,6 +204,7 @@ class MinecraftLaunchActivity : AppCompatActivity() {
                 }
                 return showFailure("${err.message}$hint")
             }
+            CrashLogStore.appendTrace(applicationContext, "native_load_done actual=$actualLoader dt=${nativeLoadDtMs}ms")
             appendLog("Native runtime ready: $detail")
             LaunchSession.log("native", detail)
 
