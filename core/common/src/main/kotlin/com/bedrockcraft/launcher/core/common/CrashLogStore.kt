@@ -36,7 +36,29 @@ object CrashLogStore {
     private var captureThreadStarted = false
 
     @Volatile
+    private var captureStopRequested = false
+
+    @Volatile
     private var captureProcess: Process? = null
+
+    @Volatile
+    private var captureWorkerThread: Thread? = null
+
+    @Volatile
+    private var captureWatchdogThread: Thread? = null
+
+    fun stopSessionLogcatCapture() {
+        synchronized(this) {
+            captureStopRequested = true
+            runCatching { captureProcess?.destroyForcibly() }
+            captureProcess = null
+            runCatching { captureWorkerThread?.interrupt() }
+            runCatching { captureWatchdogThread?.interrupt() }
+            captureWorkerThread = null
+            captureWatchdogThread = null
+            captureThreadStarted = false
+        }
+    }
 
     fun crashFile(context: Context): File = File(context.applicationContext.filesDir, CRASH_FILE)
     private fun stepFile(context: Context): File = File(context.applicationContext.filesDir, STEP_FILE)
@@ -231,30 +253,110 @@ object CrashLogStore {
         raw.takeIf { it.isNotBlank() }
     }.getOrNull()
 
-    private fun readOwnLogcatTail(context: Context, sessionPid: Int?): String? = runCatching {
-        val sections = mutableListOf<String>()
-        val emitted = HashSet<String>()
-        fun addUnique(header: String, candidates: List<String>) {
-            val fresh = candidates.filter { it.isNotBlank() && emitted.add(it) }
-            if (fresh.isNotEmpty()) {
-                sections.add(header)
-                sections.addAll(fresh)
+    private fun runLogcatTimed(timeoutMs: Long, vararg args: String): String? = runCatching {
+        val proc = ProcessBuilder(args.toList())
+            .redirectErrorStream(true)
+            .start()
+        val output = StringBuilder()
+        val reader = Thread({
+            runCatching {
+                proc.inputStream.bufferedReader().useLines { seq ->
+                    for (line in seq) {
+                        synchronized(output) {
+                            if (output.length < 512_000) {
+                                output.append(line).append('\n')
+                            }
+                        }
+                    }
+                }
+            }
+        }, "bcl-logcat-rd").apply { isDaemon = true }
+        reader.start()
+        val finished = proc.waitFor(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+        if (!finished) {
+            proc.destroyForcibly()
+        }
+        reader.join(500L)
+        synchronized(output) { output.toString() }.takeIf { it.isNotBlank() }
+    }.getOrNull()
+
+    internal fun trimSessionStreamPreserveHeader(raw: String, maxBodyChars: Int = 8800): String {
+        val normalized = raw.trim()
+        if (normalized.isEmpty()) return normalized
+        val lines = normalized.lines()
+        val hasHeader = lines.firstOrNull()?.let { it.startsWith("pid=") && it.contains("source=") && it.contains("status=") } == true
+        val header = if (hasHeader) lines.first() else null
+        val bodySource = if (hasHeader) lines.drop(1) else lines
+
+        val compactBody = bodySource.map { line ->
+            if (line.length > 200 && line.contains("AdrenoVK")) {
+                line.take(190) + "…"
+            } else if (line.length > 320) {
+                line.take(310) + "…"
+            } else {
+                line
             }
         }
 
-        // 0. Prefer the live streaming session ring buffer captured inside :minecraft (perf_hint dropped live!)
-        val streamed = runCatching {
-            val f = sessionLogFile(context)
-            if (f.isFile && f.length() > 0L) f.readText(StandardCharsets.UTF_8).trim() else null
-        }.getOrNull()
-        if (!streamed.isNullOrBlank()) {
-            sections.add("--- [SESSION LOGCAT STREAM (CURRENT RUN)] ---")
-            sections.add(streamed.takeLast(14000))
+        val kept = ArrayDeque<String>()
+        var used = 0
+        var dropped = 0
+        for (i in compactBody.lastIndex downTo 0) {
+            val line = compactBody[i]
+            val cost = line.length + 1
+            if (used + cost > maxBodyChars && kept.isNotEmpty()) {
+                dropped = i + 1
+                break
+            }
+            kept.addFirst(line)
+            used += cost
+        }
+
+        return buildString {
+            if (header != null) {
+                append(header)
+                if (dropped > 0 || kept.isNotEmpty()) append('\n')
+            }
+            if (dropped > 0) {
+                append("... (trimmed ").append(dropped).append(" older lines to keep fatal tail) ...")
+                if (kept.isNotEmpty()) append('\n')
+            }
+            kept.forEachIndexed { idx, line ->
+                if (idx > 0) append('\n')
+                append(line)
+            }
+        }
+    }
+
+    private fun readOwnLogcatTail(context: Context, sessionPid: Int?): String? = runCatching {
+        val totalCap = 24000
+        val streamHeaderLine: String
+        val streamedResult = runCatching {
+            val sessionFile = sessionLogFile(context)
+            if (!sessionFile.exists()) return@runCatching null
+            if (sessionFile.length() == 0L) return@runCatching "(empty 0 bytes)"
+            sessionFile.readText(StandardCharsets.UTF_8).trim().ifBlank { "(blank)" }
+        }
+        val streamed = streamedResult.getOrNull()
+        streamHeaderLine = when {
+            streamedResult.isFailure ->
+                "--- [SESSION LOGCAT STREAM ERROR: ${streamedResult.exceptionOrNull()?.javaClass?.simpleName}] ---"
+            streamed == null ->
+                "--- [SESSION LOGCAT STREAM: missing file ${sessionLogFile(context).name}] ---"
+            else ->
+                "--- [SESSION LOGCAT STREAM (CURRENT RUN)] ---"
         }
 
         val raw = runLogcat("logcat", "-d", "-b", "main,crash", "-t", "12000", "-v", "time")
             ?: runLogcat("logcat", "-d", "-t", "6000", "-v", "time")
-            ?: return@runCatching sections.joinToString("\n").take(26000).ifBlank { null }
+        if (raw == null) {
+            return@runCatching buildString {
+                append(streamHeaderLine)
+                if (!streamed.isNullOrBlank()) {
+                    append('\n').append(trimSessionStreamPreserveHeader(streamed, maxBodyChars = 9000))
+                }
+            }.ifBlank { null }
+        }
         val lines = raw.lines()
 
         // 1. Identify the CURRENT crashing :minecraft PID (prefer session metadata PID)
@@ -267,18 +369,28 @@ object CrashLogStore {
         val pidTag = currentPidStr?.let { Regex("\\(\\s*$it\\):") }
         val pidLines = if (pidTag != null) lines.filter { pidTag.containsMatchIn(it) } else lines
 
+        val prioritySections = mutableListOf<String>()
+        val emitted = HashSet<String>()
+        fun addUnique(target: MutableList<String>, header: String, candidates: List<String>) {
+            val fresh = candidates.filter { it.isNotBlank() && emitted.add(it) }
+            if (fresh.isNotEmpty()) {
+                target.add(header)
+                target.addAll(fresh)
+            }
+        }
+
         if (currentPidStr != null) {
-            sections.add("Current :minecraft PID: $currentPidStr (logcat -d lines=${pidLines.size})")
+            prioritySections.add("Current :minecraft PID: $currentPidStr (logcat -d lines=${pidLines.size})")
         }
 
         // 2. Fallback context only when streaming file wasn't populated with enough lines
         if (streamed.isNullOrBlank() || streamed.lineSequence().count() < 5) {
             val filteredCtx = collapseLogcatContext(pidLines, maxLines = 120)
             if (filteredCtx.suppressedPerfHintCount > 0) {
-                sections.add("perf_hint_dropped=${filteredCtx.suppressedPerfHintCount}")
+                prioritySections.add("perf_hint_dropped=${filteredCtx.suppressedPerfHintCount}")
             }
             if (filteredCtx.lines.isNotEmpty()) {
-                addUnique("--- [LAST :MINECRAFT LOGS BEFORE CRASH] ---", filteredCtx.lines)
+                addUnique(prioritySections, "--- [LAST :MINECRAFT LOGS BEFORE CRASH] ---", filteredCtx.lines)
             }
         }
 
@@ -319,9 +431,9 @@ object CrashLogStore {
                 prevRunFatal.add(line)
             }
         }
-        addUnique("--- [CURRENT RUN FATAL SIGNALS (PID=${currentPidStr ?: "?"})] ---", currentFatal.takeLast(55))
+        addUnique(prioritySections, "--- [CURRENT RUN FATAL SIGNALS (PID=${currentPidStr ?: "?"})] ---", currentFatal.takeLast(55))
         if (currentFatal.isEmpty() && prevRunFatal.isNotEmpty()) {
-            addUnique("--- [PREVIOUS RUN FATAL SIGNALS (NOT CURRENT PID)] ---", prevRunFatal.takeLast(12))
+            addUnique(prioritySections, "--- [PREVIOUS RUN FATAL SIGNALS (NOT CURRENT PID)] ---", prevRunFatal.takeLast(12))
         }
 
         // 4. First exact JNI/abort lines from current PID
@@ -333,7 +445,7 @@ object CrashLogStore {
                 if (exactPidLines.size >= 40) break
             }
         }
-        addUnique("--- [EXACT ABORT / JNI REASON (CURRENT PID)] ---", exactPidLines)
+        addUnique(prioritySections, "--- [EXACT ABORT / JNI REASON (CURRENT PID)] ---", exactPidLines)
 
         // 5. Recent E/ & W/Bedrock lines from current PID (excluding perf_hint)
         val specificErrors = pidLines.filter { line ->
@@ -342,9 +454,20 @@ object CrashLogStore {
                     line.contains(" E/Minecraft") || line.contains("Breakpad", ignoreCase = true)) &&
                 !line.contains("runtime.cc:769")
         }
-        addUnique("--- [PID ERRORS & WARNINGS] ---", specificErrors.takeLast(40))
+        addUnique(prioritySections, "--- [PID ERRORS & WARNINGS] ---", specificErrors.takeLast(40))
 
-        sections.joinToString("\n").take(26000).ifBlank { null }
+        val priorityText = prioritySections.joinToString("\n").take(14500)
+        val streamBudget = (totalCap - priorityText.length - streamHeaderLine.length - 64).coerceIn(2500, 9000)
+
+        buildString {
+            append(streamHeaderLine)
+            if (!streamed.isNullOrBlank()) {
+                append('\n').append(trimSessionStreamPreserveHeader(streamed, maxBodyChars = streamBudget))
+            }
+            if (priorityText.isNotBlank()) {
+                append('\n').append(priorityText)
+            }
+        }.ifBlank { null }
     }.getOrNull()
 
     /**
@@ -578,16 +701,22 @@ object CrashLogStore {
      * Starts a lightweight daemon thread inside `:minecraft` that streams `logcat`
      * for the current PID into a bounded ring buffer (`last_session_logcat.txt`),
      * dropping `perf_hint` lines immediately at read time.
+     *
+     * Guarantees `last_session_logcat.txt` is written immediately at startup with
+     * diagnostic state (`status=...`, `err=...`, `source=...`) and runs a 2s fallback
+     * `logcat -d` snapshot if streaming produces zero lines.
      */
     fun startSessionLogcatCapture(context: Context) {
         val appCtx = context.applicationContext
         if (captureThreadStarted) return
         synchronized(this) {
             if (captureThreadStarted) return
+            captureStopRequested = false
             captureThreadStarted = true
         }
         val myPid = android.os.Process.myPid()
         val pidTag = Regex("\\(\\s*$myPid\\):")
+        val logLineStartRegex = Regex("^\\d{2}-\\d{2}\\s+\\d{2}:\\d{2}:\\d{2}\\.")
         val urgentRegex = Regex(
             "Minecraft|BclXalAuth|EventsSDK|XSAPI|Gameface|Bedrock|libc\\+\\+abi|" +
                 "libbcl_loader|StubStore|FMOD|Fatal signal|SIGABRT|SIGSEGV|SIGBUS|SIGILL|" +
@@ -596,96 +725,233 @@ object CrashLogStore {
         )
         val tsRegex = Regex("^\\d{2}-\\d{2}\\s+\\d{2}:\\d{2}:\\d{2}\\.\\d+\\s+")
         val targetFile = sessionLogFile(appCtx)
+        val ringLock = Any()
+        val fileWriteLock = Any()
+        val ring = ArrayDeque<String>(SESSION_RING_CAP + 8)
+        var perfHintDropped = 0L
+        var totalLinesSeen = 0L
+        var lastKey = ""
+        var repeatCount = 0
+        var lastFlushMs = 0L
+        var streamStatus = "starting"
+        var streamSource = "stream"
+        var lastErr = "none"
+        var firstLineLogged = false
 
-        val worker = Thread({
-            val ring = ArrayDeque<String>(SESSION_RING_CAP + 8)
-            var perfHintDropped = 0L
-            var lastKey = ""
-            var repeatCount = 0
-            var lastFlushMs = 0L
-
-            fun flushToDisk(force: Boolean) {
+        fun writeSnapshot(force: Boolean) {
+            synchronized(fileWriteLock) {
                 val now = System.currentTimeMillis()
-                if (!force && now - lastFlushMs < 1000L) return
+                if (!force && now - lastFlushMs < 500L) return
                 lastFlushMs = now
-                runCatching {
-                    val payload = buildString {
+                val payload = synchronized(ringLock) {
+                    buildString {
                         append("pid=").append(myPid)
+                        append(" source=").append(streamSource)
+                        append(" status=").append(streamStatus)
+                        append(" seen=").append(totalLinesSeen)
                         append(" perf_hint_dropped=").append(perfHintDropped)
-                        append(" lines=").append(ring.size).append('\n')
+                        append(" lines=").append(ring.size)
+                        append(" err=").append(lastErr).append('\n')
                         for (line in ring) {
                             append(line).append('\n')
                         }
                     }.toByteArray(StandardCharsets.UTF_8)
+                }
+                runCatching {
+                    targetFile.parentFile?.mkdirs()
                     val tmp = File(targetFile.parentFile, "${targetFile.name}.tmp")
                     FileOutputStream(tmp, false).use { fos ->
                         fos.write(payload)
                         fos.flush()
+                        runCatching { fos.fd.sync() }
                     }
                     if (!tmp.renameTo(targetFile)) {
                         FileOutputStream(targetFile, false).use { fos ->
                             fos.write(payload)
                             fos.flush()
+                            runCatching { fos.fd.sync() }
                         }
                         tmp.delete()
                     }
-                }
-            }
-
-            fun ingest(rawLine: String, filterByPid: Boolean) {
-                if (rawLine.isBlank() || rawLine.startsWith("--------- beginning")) return
-                if (filterByPid && !pidTag.containsMatchIn(rawLine)) return
-                if (rawLine.contains("perf_hint")) {
-                    perfHintDropped++
-                    flushToDisk(force = false)
-                    return
-                }
-                val line = if (rawLine.length > 360) rawLine.take(360) + "…" else rawLine
-                val msgKey = line.replaceFirst(tsRegex, "")
-                if (msgKey == lastKey && ring.isNotEmpty()) {
-                    repeatCount++
-                    val base = ring.removeLast().substringBefore(" (×")
-                    ring.addLast("$base (×$repeatCount)")
-                } else {
-                    lastKey = msgKey
-                    repeatCount = 1
-                    ring.addLast(line)
-                    while (ring.size > SESSION_RING_CAP) {
-                        ring.removeFirst()
+                }.onFailure { err ->
+                    runCatching {
+                        FileOutputStream(targetFile, false).use { fos ->
+                            fos.write(payload)
+                            fos.flush()
+                        }
+                    }.onFailure {
+                        appendTrace(appCtx, "logcat_cap_write_err=${err.javaClass.simpleName}")
                     }
                 }
-                flushToDisk(force = urgentRegex.containsMatchIn(line))
             }
+        }
 
+        fun ingest(src: String, rawLine: String, filterByPid: Boolean): Boolean {
+            if (rawLine.isBlank() || rawLine.startsWith("--------- beginning")) return false
+            if (!logLineStartRegex.containsMatchIn(rawLine)) {
+                synchronized(ringLock) { lastErr = rawLine.take(120) }
+                return false
+            }
+            if (filterByPid && !pidTag.containsMatchIn(rawLine)) return false
+            val isFirst: Boolean
+            val isUrgent: Boolean
+            synchronized(ringLock) {
+                if (streamSource == "fallback_dump") {
+                    ring.clear()
+                    lastKey = ""
+                    repeatCount = 0
+                    perfHintDropped = 0L
+                    streamStatus = "running"
+                }
+                streamSource = src
+                totalLinesSeen++
+                if (rawLine.contains("perf_hint")) {
+                    perfHintDropped++
+                    isFirst = !firstLineLogged
+                    if (isFirst) firstLineLogged = true
+                    isUrgent = false
+                } else {
+                    isFirst = !firstLineLogged
+                    if (isFirst) firstLineLogged = true
+                    val line = if (rawLine.length > 360) rawLine.take(360) + "…" else rawLine
+                    val msgKey = line.replaceFirst(tsRegex, "")
+                    if (msgKey == lastKey && ring.isNotEmpty()) {
+                        repeatCount++
+                        val base = ring.removeLast().substringBefore(" (×")
+                        ring.addLast("$base (×$repeatCount)")
+                    } else {
+                        lastKey = msgKey
+                        repeatCount = 1
+                        ring.addLast(line)
+                        while (ring.size > SESSION_RING_CAP) {
+                            ring.removeFirst()
+                        }
+                    }
+                    isUrgent = urgentRegex.containsMatchIn(line)
+                }
+            }
+            if (isFirst) {
+                appendTrace(appCtx, "logcat_cap_first_line source=$src")
+            }
+            writeSnapshot(force = isFirst || isUrgent)
+            return true
+        }
+
+        // Write immediately so the file is NEVER absent even if logcat hangs or throws
+        writeSnapshot(force = true)
+        appendTrace(appCtx, "logcat_cap_start pid=$myPid")
+
+        val worker = Thread({
             val commands = listOf(
-                listOf("logcat", "-v", "time", "-b", "main,crash", "--pid=$myPid"),
-                listOf("logcat", "-v", "time", "-b", "main,crash")
+                Triple("stream_pid", listOf("logcat", "-v", "time", "-b", "main,crash", "--pid=$myPid"), false),
+                Triple("stream_all", listOf("logcat", "-v", "time", "-b", "main,crash"), true)
             )
-            for ((idx, cmd) in commands.withIndex()) {
-                val filterByPid = (idx == 1)
-                var readAny = false
-                runCatching {
+            for ((src, cmd, filterByPid) in commands) {
+                if (captureStopRequested || Thread.currentThread().isInterrupted) break
+                synchronized(ringLock) {
+                    if (totalLinesSeen == 0L || streamSource != "fallback_dump") {
+                        streamSource = src
+                        streamStatus = "running"
+                    }
+                }
+                writeSnapshot(force = true)
+                var matchedAny = false
+                val execRes = runCatching {
                     val proc = ProcessBuilder(cmd)
                         .redirectErrorStream(true)
                         .start()
                     captureProcess = proc
                     proc.inputStream.bufferedReader().useLines { seq ->
                         for (line in seq) {
-                            readAny = true
-                            ingest(line, filterByPid = filterByPid)
+                            if (captureStopRequested || Thread.currentThread().isInterrupted) break
+                            if (ingest(src, line, filterByPid = filterByPid)) {
+                                matchedAny = true
+                            }
                         }
+                    }
+                    if (captureStopRequested) {
+                        proc.destroyForcibly()
                     }
                     proc.waitFor()
                 }
                 captureProcess = null
-                flushToDisk(force = true)
-                if (readAny) break
+                execRes.onSuccess { code ->
+                    synchronized(ringLock) {
+                        if (streamSource == src || totalLinesSeen == 0L) {
+                            streamStatus = if (captureStopRequested) "stopped" else "exited($code)"
+                        }
+                    }
+                }.onFailure { err ->
+                    synchronized(ringLock) {
+                        if (streamSource == src || totalLinesSeen == 0L) {
+                            streamStatus = if (captureStopRequested) "stopped" else "error"
+                        }
+                        if (!captureStopRequested) {
+                            lastErr = "${err.javaClass.simpleName}:${err.message?.take(80).orEmpty()}"
+                        }
+                    }
+                    if (!captureStopRequested) {
+                        appendTrace(appCtx, "logcat_cap_err src=$src err=${err.javaClass.simpleName}")
+                    }
+                }
+                writeSnapshot(force = true)
+                if (matchedAny || captureStopRequested) break
             }
         }, "bcl-logcat-cap").apply {
             isDaemon = true
+            priority = Thread.NORM_PRIORITY - 1
+        }
+        captureWorkerThread = worker
+        worker.start()
+
+        // Fallback poll: if streaming logcat delivers 0 lines within 2s (pipe buffering / --pid hang),
+        // snapshot `logcat -d` periodically with a bounded timeout until streaming delivers lines or host stops.
+        val watchdog = Thread({
+            var polls = 0
+            while (polls < 30 && !captureStopRequested && !Thread.currentThread().isInterrupted) {
+                try {
+                    Thread.sleep(if (polls == 0) 2000L else 3000L)
+                } catch (_: InterruptedException) {
+                    break
+                }
+                if (captureStopRequested || Thread.currentThread().isInterrupted) break
+                polls++
+                val streamActive = synchronized(ringLock) {
+                    totalLinesSeen > 0L && streamSource.startsWith("stream")
+                }
+                if (streamActive) break
+                if (polls == 1) {
+                    appendTrace(appCtx, "logcat_cap_watchdog_fallback pid=$myPid")
+                }
+                val dump = runLogcatTimed(4000L, "logcat", "-d", "-v", "time", "-b", "main,crash", "--pid=$myPid", "-t", "2000")
+                    ?: runLogcatTimed(4000L, "logcat", "-d", "-v", "time", "-b", "main,crash", "-t", "4000")
+                if (captureStopRequested || Thread.currentThread().isInterrupted) break
+                if (!dump.isNullOrBlank()) {
+                    val lines = dump.lines().filter { pidTag.containsMatchIn(it) }
+                    val collapsed = collapseLogcatContext(lines, maxLines = SESSION_RING_CAP)
+                    val updated = synchronized(ringLock) {
+                        if (totalLinesSeen == 0L || streamSource == "fallback_dump") {
+                            streamSource = "fallback_dump"
+                            streamStatus = "polled($polls)"
+                            perfHintDropped = collapsed.suppressedPerfHintCount.toLong()
+                            ring.clear()
+                            collapsed.lines.forEach { ring.addLast(it) }
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    if (updated) {
+                        writeSnapshot(force = true)
+                    }
+                }
+            }
+        }, "bcl-logcat-poll").apply {
+            isDaemon = true
             priority = Thread.MIN_PRIORITY
         }
-        worker.start()
+        captureWatchdogThread = watchdog
+        watchdog.start()
     }
 
     fun recordSessionOptionsMeta(

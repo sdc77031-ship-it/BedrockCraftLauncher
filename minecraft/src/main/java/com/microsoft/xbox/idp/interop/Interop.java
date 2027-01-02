@@ -87,7 +87,13 @@ public class Interop {
         notificiation_registration_callback(str);
     }
 
+    public static volatile Runnable sRegisterWithGnsListener;
+
     public static void RegisterWithGNS(Context context) {
+        Runnable traceListener = sRegisterWithGnsListener;
+        if (traceListener != null) {
+            traceListener.run();
+        }
         Log.i("XSAPI.Android", "trying to register..");
         NotificationListenerService.initialize(context);
         NotificationListenerService.requestDeviceRegistrationToken(token -> {

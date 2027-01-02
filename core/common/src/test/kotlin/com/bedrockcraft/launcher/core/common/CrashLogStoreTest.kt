@@ -30,4 +30,23 @@ class CrashLogStoreTest {
         assertTrue(result.lines[3].contains("terminating due to uncaught exception"))
         assertFalse(result.lines.any { it.contains("F/DEBUG") })
     }
+
+    @Test
+    fun trimsSessionStreamKeepingHeaderAndLatestLines() {
+        val header = "pid=19060 source=stream_pid status=running seen=120 perf_hint_dropped=45 lines=200 err=none"
+        val body = buildList {
+            for (i in 1..15) {
+                add("01-01 00:04:${"%02d".format(i)}.100 I/AdrenoVK(19060): " + "X".repeat(260))
+            }
+            add("01-01 00:04:50.417 E/libc++abi(19060): terminating with bad_function_call")
+        }
+        val raw = (listOf(header) + body).joinToString("\n")
+        val trimmed = CrashLogStore.trimSessionStreamPreserveHeader(raw, maxBodyChars = 700)
+
+        val outLines = trimmed.lines()
+        assertEquals(header, outLines.first())
+        assertTrue(trimmed.contains("trimmed "))
+        assertTrue(trimmed.contains("terminating with bad_function_call"))
+        assertTrue(outLines.filter { it.contains("AdrenoVK") }.all { it.length <= 195 })
+    }
 }

@@ -82,6 +82,8 @@ class MinecraftHostActivity : MainActivity() {
     private var gamePackageManager: GamePackageManager? = null
     private var inGameMenuLayer: InGameMenuLayer? = null
     private var focusEventCount = 0
+    private var nativeFocusLogCount = 0
+    private var gnsLogCount = 0
     private var keyDispatchLogCount = 0
     private var surfaceLogCount = 0
     private var surfaceCallbackAttached = false
@@ -90,6 +92,12 @@ class MinecraftHostActivity : MainActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         NativeLoaderBridge.installCrashHandler(CrashLogStore.crashFile(applicationContext).absolutePath)
         CrashLogStore.startSessionLogcatCapture(applicationContext)
+        com.microsoft.xbox.idp.interop.Interop.sRegisterWithGnsListener = Runnable {
+            if (gnsLogCount < 4) {
+                gnsLogCount++
+                CrashLogStore.appendTrace(applicationContext, "jni_register_gns #$gnsLogCount")
+            }
+        }
         setStage("host_onCreate_enter")
 
         val instanceId = intent?.getStringExtra(EXTRA_INSTANCE_ID)
@@ -246,8 +254,18 @@ class MinecraftHostActivity : MainActivity() {
         inGameMenuLayer?.onWindowFocusChanged(hasFocus)
     }
 
+    override fun onWindowFocusChangedNative(handle: Long, focused: Boolean) {
+        if (nativeFocusLogCount < 8) {
+            nativeFocusLogCount++
+            CrashLogStore.appendTrace(applicationContext, "jni_focus_native focused=$focused")
+        }
+        super.onWindowFocusChangedNative(handle, focused)
+    }
+
     override fun onDestroy() {
         setStage("host_onDestroy")
+        com.microsoft.xbox.idp.interop.Interop.sRegisterWithGnsListener = null
+        CrashLogStore.stopSessionLogcatCapture()
         GameForegroundService.stop(applicationContext)
         inGameMenuLayer?.detach()
         inGameMenuLayer = null
@@ -484,10 +502,11 @@ class MinecraftHostActivity : MainActivity() {
         var dbFiles = 0
         var dbBytes = 0L
         var capped = false
+        val sampleEntries = mutableListOf<String>()
         for (w in worlds.take(20)) {
             val dbDir = File(w, "db")
             if (dbDir.isDirectory) {
-                for (f in dbDir.listFiles().orEmpty()) {
+                for (f in dbDir.listFiles().orEmpty().sortedBy { it.name }) {
                     if (dbFiles >= 500) {
                         capped = true
                         break
@@ -495,12 +514,16 @@ class MinecraftHostActivity : MainActivity() {
                     if (f.isFile) {
                         dbFiles++
                         dbBytes += f.length()
+                        if (sampleEntries.size < 10) {
+                            sampleEntries.add("${f.name}:${f.length()}")
+                        }
                     }
                 }
             }
             if (capped) break
         }
-        "worlds=${worlds.size},dbFiles=$dbFiles${if (capped) "+" else ""},dbBytes=$dbBytes"
+        val filesStr = if (sampleEntries.isNotEmpty()) ",files=[${sampleEntries.joinToString(",")}]" else ""
+        "worlds=${worlds.size},dbFiles=$dbFiles${if (capped) "+" else ""},dbBytes=$dbBytes$filesStr"
     }.getOrDefault("err")
 
     private fun resolveExtraDir(key: String, label: String, fallback: () -> File): File {
